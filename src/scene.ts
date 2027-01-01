@@ -1,190 +1,135 @@
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
 import { WORLD_AIRPORTS, WORLD_RUNWAYS, type Airport } from "./airports";
+import {
+  clamp, deterministicNoise, lerp, smoothstep, worldPositionForAirport,
+  worldTerrainElevation, worldWaterLevel, WORLD_TILE_METERS
+} from "./world-model";
+import { generateTerrainChunkData, type TerrainChunkData } from "./terrain-data";
+import type { TerrainWorkerResponse } from "./terrain-protocol";
 import type { FlightState } from "./simulation";
 
 export type CameraMode = "chase" | "cockpit" | "tower";
 
 type ActionHandler = (action: string) => void;
 
-const WORLD_TILE_METERS = 6000;
-const TERRAIN_SEGMENTS = 96;
-const WORLD_ANCHOR_LAT = 13.1986;
-const WORLD_ANCHOR_LON = 77.7066;
-const WORLD_COS_LAT = Math.cos(WORLD_ANCHOR_LAT * Math.PI / 180);
-const MAX_VISIBLE_WORLD_TILES = 256;
-const WATER_BODIES = [
-  { x: -42000, z: -52000, rx: 5200, rz: 7100, level: 746 },
-  { x: 36500, z: 42500, rx: 8400, rz: 5100, level: 708 },
-  { x: 96000, z: -78000, rx: 6200, rz: 4300, level: 660 },
-  { x: -86000, z: 105000, rx: 9400, rz: 6400, level: 724 },
-  { x: 70000, z: 122000, rx: 4300, rz: 7600, level: 690 }
-] as const;
+const sharedWorldGeometries = new Map<string, THREE.BufferGeometry>();
+const sharedWorldMaterials = new Map<string, THREE.Material>();
+const sharedWorldTextures = new Map<string, THREE.Texture>();
 
-function worldPositionForAirport(airport: Airport): { x: number; z: number } {
-  return {
-    x: (airport.longitude - WORLD_ANCHOR_LON) * 111320 * WORLD_COS_LAT,
-    z: (WORLD_ANCHOR_LAT - airport.latitude) * 110540
-  };
+function sharedGeometry<T extends THREE.BufferGeometry>(key: string, factory: () => T): T {
+  let geometry = sharedWorldGeometries.get(key);
+  if (!geometry) {
+    geometry = factory();
+    geometry.userData["sharedAsset"] = true;
+    sharedWorldGeometries.set(key, geometry);
+  }
+  return geometry as T;
 }
-
-function worldWaterLevel(x: number, z: number): number | null {
-  const westCoast = -178000 + Math.sin(z * 0.000022) * 8500 + Math.sin(z * 0.000071) * 2200;
-  const eastCoast = 178000 + Math.sin(z * 0.000017 + 1.3) * 11000;
-  if (x < westCoast || x > eastCoast) return 0;
-
-  for (const lake of WATER_BODIES) {
-    const nx = (x - lake.x) / lake.rx;
-    const nz = (z - lake.z) / lake.rz;
-    const edgeNoise = 1 + (deterministicNoise(x * 0.006, z * 0.006) - 0.5) * 0.11;
-    if (nx * nx + nz * nz < edgeNoise) return lake.level;
+function sharedMaterial<T extends THREE.Material>(key: string, factory: () => T): T {
+  let material = sharedWorldMaterials.get(key);
+  if (!material) {
+    material = factory();
+    material.userData["sharedAsset"] = true;
+    sharedWorldMaterials.set(key, material);
   }
-
-  if (z > -190000 && z < 190000) {
-    const riverX = -47500 + Math.sin(z * 0.000019) * 17000 + Math.sin(z * 0.000052) * 3600;
-    const riverWidth = 180 + (Math.sin(z * 0.00013) + 1) * 70;
-    if (Math.abs(x - riverX) < riverWidth) return 660 + (z + 190000) * 0.00019;
-  }
-  return null;
+  return material as T;
 }
-
-function worldTerrainElevation(x: number, z: number): number {
-  const broad =
-    Math.sin(x * 0.000026) * 48 +
-    Math.cos(z * 0.000031) * 42 +
-    Math.sin((x + z) * 0.000018) * 28;
-  const ridges = (ridgedMultifractal(x * 0.000052 + 13.7, z * 0.000052 - 8.2) - 0.42) * 210;
-  const secondary = (ridgedMultifractal(x * 0.00016 - 5.1, z * 0.00016 + 17.4) - 0.40) * 48;
-  const spine = Math.exp(-Math.pow((x + 52000) / 24500, 2)) *
-    (ridgedMultifractal(x * 0.00011 + 9.1, z * 0.000085 - 2.4) - 0.28) * 350;
-  let elevation = 850 + broad + ridges + secondary + spine;
-
-  const westCoast = -178000 + Math.sin(z * 0.000022) * 8500 + Math.sin(z * 0.000071) * 2200;
-  const eastCoast = 178000 + Math.sin(z * 0.000017 + 1.3) * 11000;
-  if (x < westCoast + 11000) {
-    const blend = THREE.MathUtils.smoothstep(x, westCoast - 7500, westCoast + 11000);
-    elevation = THREE.MathUtils.lerp(0, elevation, blend);
-  } else if (x > eastCoast - 9000) {
-    const blend = 1 - THREE.MathUtils.smoothstep(x, eastCoast - 9000, eastCoast + 8000);
-    elevation = THREE.MathUtils.lerp(0, elevation, blend);
+function sharedTexture<T extends THREE.Texture>(key: string, factory: () => T): T {
+  let texture = sharedWorldTextures.get(key);
+  if (!texture) {
+    texture = factory();
+    texture.userData["sharedAsset"] = true;
+    sharedWorldTextures.set(key, texture);
   }
-
-  // Airfield aprons sit on a broad flattened plateau at their published
-  // procedural elevation; the surrounding terrain blends back in smoothly.
-  for (const airport of WORLD_AIRPORTS) {
-    const airportPosition = worldPositionForAirport(airport);
-    const distance = Math.hypot(x - airportPosition.x, z - airportPosition.z);
-    const blend = 1 - THREE.MathUtils.smoothstep(distance, 1250, 5200);
-    if (blend > 0) elevation = THREE.MathUtils.lerp(elevation, airport.elevationFt * 0.3048, blend);
-  }
-
-  const waterLevel = worldWaterLevel(x, z);
-  if (waterLevel !== null) elevation = waterLevel - 5.5;
-  return elevation;
+  return texture as T;
 }
 
 function disposeObjectTree(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   const textures = new Set<THREE.Texture>();
-
   root.traverse(object => {
     const mesh = object as THREE.Mesh;
-    if (mesh.geometry) geometries.add(mesh.geometry);
+    if (mesh.geometry && !mesh.geometry.userData["sharedAsset"]) geometries.add(mesh.geometry);
     const list = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
     for (const material of list) {
+      if (material.userData["sharedAsset"]) continue;
       materials.add(material);
-      const values = Object.values(material) as unknown[];
-      for (const value of values) {
-        if (value instanceof THREE.Texture) textures.add(value);
+      for (const value of Object.values(material) as unknown[]) {
+        if (value instanceof THREE.Texture && !value.userData["sharedAsset"]) textures.add(value);
       }
     }
   });
-
   textures.forEach(texture => texture.dispose());
   materials.forEach(material => material.dispose());
   geometries.forEach(geometry => geometry.dispose());
 }
 
-function deterministicNoise(x: number, z: number): number {
-  const value = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
-  return value - Math.floor(value);
+function disposeSharedWorldAssets(): void {
+  for (const texture of sharedWorldTextures.values()) texture.dispose();
+  for (const material of sharedWorldMaterials.values()) material.dispose();
+  for (const geometry of sharedWorldGeometries.values()) geometry.dispose();
+  sharedWorldTextures.clear();
+  sharedWorldMaterials.clear();
+  sharedWorldGeometries.clear();
 }
 
-function smoothNoise(x: number, z: number): number {
-  const ix = Math.floor(x), iz = Math.floor(z);
-  const fx = x - ix, fz = z - iz;
-  const sx = fx * fx * (3 - 2 * fx);
-  const sz = fz * fz * (3 - 2 * fz);
-  const a = deterministicNoise(ix, iz);
-  const b = deterministicNoise(ix + 1, iz);
-  const c = deterministicNoise(ix, iz + 1);
-  const d = deterministicNoise(ix + 1, iz + 1);
-  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(a, b, sx), THREE.MathUtils.lerp(c, d, sx), sz);
-}
+function makeTerrainSkirtGeometry(positions: Float32Array, segments: number, depth: number): THREE.BufferGeometry {
+  const stride = segments + 1;
+  const perimeter: number[] = [];
+  for (let column = 0; column <= segments; column++) perimeter.push(column);
+  for (let row = 1; row <= segments; row++) perimeter.push(row * stride + segments);
+  for (let column = segments - 1; column >= 0; column--) perimeter.push(segments * stride + column);
+  for (let row = segments - 1; row > 0; row--) perimeter.push(row * stride);
 
-function ridgedMultifractal(x: number, z: number): number {
-  let sum = 0;
-  let amplitude = 0.58;
-  let frequency = 1;
-  let weight = 1;
-  let normaliser = 0;
-  for (let octave = 0; octave < 6; octave++) {
-    const signal = 1 - Math.abs(smoothNoise(x * frequency, z * frequency) * 2 - 1);
-    const ridge = signal * signal * weight;
-    sum += ridge * amplitude;
-    normaliser += amplitude;
-    weight = THREE.MathUtils.clamp(ridge * 2.05, 0, 1);
-    frequency *= 2.03;
-    amplitude *= 0.52;
-  }
-  return normaliser > 0 ? sum / normaliser : 0;
-}
-
-function makeWorldWaterGeometry(
-  terrain: THREE.BufferGeometry,
-  tileEast: number,
-  tileSouth: number
-): THREE.BufferGeometry | null {
-  const terrainPositions = terrain.getAttribute("position") as THREE.BufferAttribute;
-  const terrainIndex = terrain.getIndex();
-  if (!terrainIndex) return null;
-  const waterLevels = new Float32Array(terrainPositions.count);
-  const isWater = new Uint8Array(terrainPositions.count);
-  const positions = new Float32Array(terrainPositions.count * 3);
-  const uv = terrain.getAttribute("uv") as THREE.BufferAttribute;
-  const uvs = new Float32Array(terrainPositions.count * 2);
-  for (let i = 0; i < terrainPositions.count; i++) {
-    const x = tileEast + terrainPositions.getX(i);
-    const z = tileSouth + terrainPositions.getZ(i);
-    const level = worldWaterLevel(x, z);
-    if (level !== null) {
-      isWater[i] = 1;
-      waterLevels[i] = level;
-    }
-    positions[i * 3] = terrainPositions.getX(i);
-    positions[i * 3 + 1] = level ?? 0;
-    positions[i * 3 + 2] = terrainPositions.getZ(i);
-    uvs[i * 2] = uv.getX(i);
-    uvs[i * 2 + 1] = uv.getY(i);
-  }
+  const skirtPositions = new Float32Array(perimeter.length * 2 * 3);
   const indices: number[] = [];
-  const source = terrainIndex.array;
-  for (let i = 0; i < source.length; i += 3) {
-    const a = source[i], b = source[i + 1], c = source[i + 2];
-    if (!isWater[a] || !isWater[b] || !isWater[c]) continue;
-    const minLevel = Math.min(waterLevels[a], waterLevels[b], waterLevels[c]);
-    const maxLevel = Math.max(waterLevels[a], waterLevels[b], waterLevels[c]);
-    if (maxLevel - minLevel > 8) continue;
-    indices.push(a, b, c);
+  for (let i = 0; i < perimeter.length; i++) {
+    const current = perimeter[i], next = perimeter[(i + 1) % perimeter.length];
+    const offset = i * 6;
+    for (let axis = 0; axis < 3; axis++) {
+      skirtPositions[offset + axis] = positions[current * 3 + axis];
+      skirtPositions[offset + 3 + axis] = positions[next * 3 + axis];
+    }
+    skirtPositions[offset + 1] -= depth;
+    skirtPositions[offset + 4] -= depth;
+    const a = i * 2, b = a + 1, d = a + 3, lowerA = a + 2;
+    indices.push(a, lowerA, b, b, lowerA, d);
   }
-  if (indices.length < 3) return null;
-  const water = new THREE.BufferGeometry();
-  water.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  water.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  water.setIndex(indices);
-  water.computeVertexNormals();
-  return water;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(skirtPositions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function makeWindowTexture(): THREE.CanvasTexture {
+  return sharedTexture("world-window-texture", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#172431";
+    context.fillRect(0, 0, 128, 128);
+    for (let y = 7; y < 124; y += 14) for (let x = 7; x < 124; x += 13) {
+      const seed = deterministicNoise(x * 1.13, y * 1.37);
+      context.fillStyle = seed > 0.57 ? (seed > 0.82 ? "#d4b47d" : "#88adba") : "#07121c";
+      context.fillRect(x, y, 6, 8);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    return texture;
+  });
+}
+
+interface TerrainTileCandidate {
+  tileX: number;
+  tileZ: number;
+  key: string;
+  distance: number;
+  segments: number;
 }
 
 function makeRoadRibbonGeometry(
@@ -252,36 +197,6 @@ function makeOceanMaterial(): THREE.MeshPhysicalMaterial {
   material.customProgramCacheKey = () => "a320-ocean-spectrum-v1";
   material.userData["oceanUniforms"] = oceanUniforms;
   return material;
-}
-
-function makeProceduralTerrainGeometry(
-  tileMeters: number,
-  tileEast: number,
-  tileSouth: number
-): THREE.BufferGeometry {
-  const geometry = new THREE.PlaneGeometry(tileMeters, tileMeters, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
-  geometry.rotateX(-Math.PI / 2);
-  const positions = geometry.getAttribute("position") as THREE.BufferAttribute;
-  const colors = new Float32Array(positions.count * 3);
-  for (let i = 0; i < positions.count; i++) {
-    const east = tileEast + positions.getX(i);
-    const south = tileSouth + positions.getZ(i);
-    const elevation = worldTerrainElevation(east, south);
-    positions.setY(i, elevation);
-    const wet = worldWaterLevel(east, south) !== null;
-    const slopeNoise = deterministicNoise(east * 0.002, south * 0.002);
-    const altitude = THREE.MathUtils.clamp((elevation - 650) / 700, 0, 1);
-    const rock = THREE.MathUtils.smoothstep(altitude + slopeNoise * 0.12, 0.54, 0.92);
-    const lowland = THREE.MathUtils.lerp(0.13, 0.23, slopeNoise);
-    colors[i * 3] = wet ? 0.13 : THREE.MathUtils.lerp(lowland, 0.31, rock);
-    colors[i * 3 + 1] = wet ? 0.24 : THREE.MathUtils.lerp(0.24 + slopeNoise * 0.04, 0.29, rock);
-    colors[i * 3 + 2] = wet ? 0.22 : THREE.MathUtils.lerp(0.11, 0.24, rock);
-  }
-  positions.needsUpdate = true;
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  surfaceGeometry(geometry);
-  return geometry;
 }
 
 function proceduralMaps(): { normal: THREE.CanvasTexture; roughness: THREE.CanvasTexture; ao: THREE.CanvasTexture } {
@@ -383,6 +298,25 @@ export class A320Scene {
   readonly camera = new THREE.PerspectiveCamera(56, 1, 0.1, 52000);
   readonly renderer: THREE.WebGLRenderer;
   private readonly highQuality: boolean;
+  private readonly lowPowerDevice: boolean;
+  private readonly visibleTileLimit: number;
+  private readonly maxPixelRatio: number;
+  private currentPixelRatio = 1;
+  private averageFrameMs = 16.7;
+  private lastFrameTimestamp = 0;
+  private lastQualityUpdateMs = 0;
+  private lastShadowRefreshMs = 0;
+  private lastTileCommitMs = 0;
+  private lastTrafficUpdateMs = 0;
+  private readonly terrainWorker: Worker | null;
+  private terrainWorkerFailed = false;
+  private terrainWorkerBusy = false;
+  private nextTerrainJobId = 1;
+  private readonly terrainJobs = new Map<number, TerrainTileCandidate>();
+  private pendingTerrainTiles: TerrainTileCandidate[] = [];
+  private readonly completedTerrainTiles: Array<{ candidate: TerrainTileCandidate; data: TerrainChunkData }> = [];
+  private readonly desiredTerrainTiles = new Set<string>();
+  private readonly desiredTerrainLevels = new Map<string, number>();
   private readonly hemisphereLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly sunDirection = new THREE.Vector3(-0.88, 0.24, 0.40).normalize();
@@ -465,16 +399,60 @@ export class A320Scene {
     const lowPowerDevice =
       window.matchMedia("(max-width: 760px)").matches ||
       (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    this.lowPowerDevice = lowPowerDevice;
+    this.highQuality = !lowPowerDevice && navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
+    this.visibleTileLimit = this.highQuality ? 72 : 42;
+    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, this.highQuality ? 1.1 : 0.9);
+    this.currentPixelRatio = Math.min(this.maxPixelRatio, 1.0);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: !lowPowerDevice,
       alpha: false,
       powerPreference: "high-performance"
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPowerDevice ? 1 : 1.25));
-    this.highQuality = !lowPowerDevice && navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
-    this.renderer.shadowMap.enabled = !lowPowerDevice;
+    this.renderer.setPixelRatio(this.currentPixelRatio);
+    this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+
+    try {
+      this.terrainWorker = new Worker(new URL("./terrain-worker.ts", import.meta.url), { type: "module" });
+      this.terrainWorker.addEventListener("message", (event: MessageEvent<TerrainWorkerResponse>) => {
+        const response = event.data;
+        const candidate = this.terrainJobs.get(response.jobId);
+        this.terrainJobs.delete(response.jobId);
+        this.terrainWorkerBusy = false;
+        if (!candidate || !this.desiredTerrainTiles.has(candidate.key) ||
+            this.desiredTerrainLevels.get(candidate.key) !== candidate.segments) return;
+        if (!response.ok || !response.positions || !response.colors || !response.indices ||
+            !response.waterPositions || !response.waterIndices) {
+          this.terrainWorkerFailed = true;
+          this.pendingTerrainTiles.unshift(candidate);
+          return;
+        }
+        this.completedTerrainTiles.push({
+          candidate,
+          data: {
+            positions: new Float32Array(response.positions),
+            colors: new Float32Array(response.colors),
+            indices: new Uint32Array(response.indices),
+            waterPositions: new Float32Array(response.waterPositions),
+            waterIndices: new Uint32Array(response.waterIndices)
+          }
+        });
+      });
+      this.terrainWorker.addEventListener("error", () => {
+        this.terrainWorkerFailed = true;
+        this.terrainWorkerBusy = false;
+        for (const candidate of this.terrainJobs.values()) {
+          if (this.desiredTerrainTiles.has(candidate.key)) this.pendingTerrainTiles.unshift(candidate);
+        }
+        this.terrainJobs.clear();
+      });
+    } catch {
+      this.terrainWorker = null;
+      this.terrainWorkerFailed = true;
+    }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -486,13 +464,17 @@ export class A320Scene {
     // The animated day clock continuously updates this light and the physical sky.
     this.sunLight = new THREE.DirectionalLight(0xffc9a8, 1.72);
     this.sunLight.position.copy(this.sunDirection).multiplyScalar(1100);
-    this.sunLight.castShadow = !lowPowerDevice;
-    this.sunLight.shadow.mapSize.set(this.highQuality ? 2048 : 1024, this.highQuality ? 2048 : 1024);
-    this.sunLight.shadow.camera.left = -500;
-    this.sunLight.shadow.camera.right = 500;
-    this.sunLight.shadow.camera.top = 500;
-    this.sunLight.shadow.camera.bottom = -500;
-    this.sunLight.shadow.radius = 4;
+    this.sunLight.castShadow = true;
+    const shadowResolution = this.highQuality ? 1024 : 512;
+    this.sunLight.shadow.mapSize.set(shadowResolution, shadowResolution);
+    this.sunLight.shadow.camera.left = -300;
+    this.sunLight.shadow.camera.right = 300;
+    this.sunLight.shadow.camera.top = 300;
+    this.sunLight.shadow.camera.bottom = -300;
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 1800;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    this.sunLight.shadow.radius = 3;
     this.sunLight.shadow.bias = -0.00012;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
@@ -516,7 +498,7 @@ export class A320Scene {
       uCloudBase: { value: 1850 },
       uCloudColor: { value: new THREE.Color(0xb8c7d8) },
       uSunDirection: { value: this.sunDirection.clone() },
-      uSteps: { value: this.highQuality ? 40 : 28 }
+      uSteps: { value: this.highQuality ? 12 : 8 }
     };
     const cloudMaterial = new THREE.ShaderMaterial({
       uniforms: this.cloudUniforms,
@@ -550,7 +532,7 @@ export class A320Scene {
         float cloudFbm(vec2 p) {
           float sum = 0.0;
           float amplitude = 0.56;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < 2; i++) {
             sum += valueNoise(p) * amplitude;
             p *= 2.03;
             amplitude *= 0.5;
@@ -561,10 +543,10 @@ export class A320Scene {
           vec3 ray = normalize(vWorldPosition - cameraPosition);
           float alpha = 0.0;
           vec3 accumulated = vec3(0.0);
-          float rayJitter = hash21(gl_FragCoord.xy + vec2(uTime * 11.0, -uTime * 7.0));
-          for (int i = 0; i < 48; i++) {
+          float rayJitter = hash21(floor(gl_FragCoord.xy * 0.5));
+          for (int i = 0; i < 16; i++) {
             if (float(i) >= uSteps) break;
-            float distanceAlongRay = 900.0 + (float(i) + rayJitter) * (39000.0 / max(uSteps, 1.0));
+            float distanceAlongRay = 1100.0 + (float(i) + rayJitter) * (21000.0 / max(uSteps, 1.0));
             vec3 p = cameraPosition + ray * distanceAlongRay;
             float height = p.y - uCloudBase;
             if (height > -1400.0 && height < 2500.0) {
