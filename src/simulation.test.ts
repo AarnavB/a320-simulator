@@ -78,6 +78,7 @@ describe("A320Simulation fixed-step integration", () => {
     expect(sim.state.speedMps).toBeGreaterThan(12);
     expect(Number.isFinite(sim.state.wheelSlipRatio)).toBe(true);
     expect(Number.isFinite(sim.state.wheelSlipAngleDeg)).toBe(true);
+    expect(sim.state.wheelRotationRateRadS).toBeGreaterThan(0);
   });
 
   it("holds position with the parking brake applied at idle thrust", () => {
