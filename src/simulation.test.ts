@@ -114,7 +114,10 @@ describe("A320Simulation fixed-step integration", () => {
       reachedAirborne,
       JSON.stringify({ peakAltitudeM, peakGLoad, peakPitchDeg, peakIasKt, finalState: sim.state })
     ).toBe(true);
-    expect(peakAltitudeM).toBeGreaterThan(25);
+    expect(
+      peakAltitudeM,
+      JSON.stringify({ peakAltitudeM, peakGLoad, peakPitchDeg, peakIasKt, finalState: sim.state })
+    ).toBeGreaterThan(25);
     expect(sim.state.indicatedAirspeedKt).toBeGreaterThan(120);
   });
 
