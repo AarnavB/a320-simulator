@@ -537,21 +537,21 @@ export class A320Simulation {
     const trimAlphaRad = clamp(
       alphaZeroLiftRad + (requiredLiftCoefficient - flapLiftIncrement) / 5.2,
       2 * RADIANS_PER_DEGREE,
-      stallAlphaRad - 2 * RADIANS_PER_DEGREE
+      stallAlphaRad - 6 * RADIANS_PER_DEGREE
     );
 
-    // Pilot pitch is an offset from the trimmed alpha in flight. On the runway
-    // it only adds rotation authority as the aircraft approaches Vr.
+    // Pilot pitch is a small offset from the trimmed alpha in flight. On the runway
+    // it adds stronger rotation authority as the aircraft approaches Vr.
     const commandedAlphaRad = s.onGround
-      ? alphaZeroLiftRad + clamp(c.pitch, -1, 1) * 0.15 * rotationBlend
+      ? alphaZeroLiftRad + clamp(c.pitch, -1, 1) * 0.12 * rotationBlend
       : clamp(
-          trimAlphaRad + clamp(c.pitch, -1, 1) * 0.055,
+          trimAlphaRad + clamp(c.pitch, -1, 1) * 0.025,
           0,
-          stallAlphaRad - 1.5 * RADIANS_PER_DEGREE
+          stallAlphaRad - 4 * RADIANS_PER_DEGREE
         );
     const pitchMomentCoefficient =
       -0.85 * (alpha - commandedAlphaRad) -
-      7.5 * qHat;
+      16 * qHat;
     const yawMomentCoefficient = 0.22 * beta - 0.36 * rHat + 0.06 * c.yaw;
 
     const rollMomentNm =
