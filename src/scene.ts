@@ -2073,7 +2073,7 @@ export class A320Scene {
   setCamera(mode: CameraMode): void {
     if (this.cameraMode === mode) return;
     this.cameraMode = mode;
-    this.camera.fov = mode === "cockpit" ? 72 : mode === "tower" ? 48 : 63;
+    this.camera.fov = mode === "cockpit" ? 66 : mode === "tower" ? 48 : 56;
     this.camera.updateProjectionMatrix();
   }
 
@@ -2292,22 +2292,15 @@ export class A320Scene {
   }
 
   private addAirportMarkers(airports: Airport[], origin: Airport): void {
-    const cosLat = Math.max(0.08, Math.cos(origin.latitude * Math.PI / 180));
-    const maxLatitudeDelta = (this.tileWidthM * 1.4) / 110540;
-    const maxLongitudeDelta = (this.tileWidthM * 1.4) / (111320 * cosLat);
-    let added = 0;
-
     for (const airport of airports) {
       if (airport.ident === origin.ident) continue;
-      if (Math.abs(airport.latitude - origin.latitude) > maxLatitudeDelta) continue;
-      if (Math.abs(airport.longitude - origin.longitude) > maxLongitudeDelta) continue;
-
-      const east = (airport.longitude - origin.longitude) * 111320 * cosLat;
-      const north = (airport.latitude - origin.latitude) * 110540;
-      const marker = this.makeAirportLabel(airport, east, -north);
-      marker.scale.setScalar(0.85);
+      const world = worldPositionForAirport(airport);
+      const localX = world.x - this.worldOriginX;
+      const localZ = world.z - this.worldOriginZ;
+      const marker = this.makeAirportLabel(airport, localX, localZ);
+      marker.position.y = airport.elevationFt * 0.3048 - this.worldOriginElevationM + 5;
+      marker.scale.setScalar(0.9);
       this.airportLayer.add(marker);
-      if (++added >= 24) break;
     }
   }
 
@@ -2490,9 +2483,11 @@ export class A320Scene {
     if (!this.origin || this.disposed) return;
     this.updateEnvironmentCycle(_dt);
     const now = performance.now();
-    const planeY = state.altitudeM - this.origin.elevationFt * 0.3048;
+    const planeY = state.altitudeM - this.worldOriginElevationM;
+    const aircraftX = this.worldOriginX + state.east;
+    const aircraftZ = this.worldOriginZ - state.north;
 
-    this.aircraft.position.set(state.east, planeY, -state.north);
+    this.aircraft.position.set(aircraftX, planeY, aircraftZ);
     this.aircraft.rotation.order = "YXZ";
     this.aircraft.rotation.y = -THREE.MathUtils.degToRad(state.headingDeg);
     this.aircraft.rotation.x = THREE.MathUtils.degToRad(state.pitchDeg);
@@ -2519,9 +2514,9 @@ export class A320Scene {
       for (let i = 0; i < positions.count; i++) {
         const offset = i * 3;
         const drift = (i % 7) * 0.14;
-        this.smokePositions[offset] = state.east + Math.sin(now * 0.0007 + i) * drift;
+        this.smokePositions[offset] = aircraftX + Math.sin(now * 0.0007 + i) * drift;
         this.smokePositions[offset + 1] = planeY - 1.5 + (i % 5) * 0.22;
-        this.smokePositions[offset + 2] = -state.north + 7 + (i / positions.count) * (1 + state.engineN1 / 20);
+        this.smokePositions[offset + 2] = aircraftZ + 7 + (i / positions.count) * (1 + state.engineN1 / 20);
       }
       positions.needsUpdate = true;
       this.lastParticleUpdateMs = now;
@@ -2543,20 +2538,20 @@ export class A320Scene {
       this.camera.lookAt(look);
     } else if (this.cameraMode === "tower") {
       this.camera.position.set(
-        state.east - sinHeading * 95,
+        aircraftX - sinHeading * 95,
         planeY + 38,
-        -state.north + cosHeading * 95
+        aircraftZ + cosHeading * 95
       );
       this.camera.lookAt(this.aircraft.position);
     } else {
       const orbitHeading = heading + this.orbitYaw;
       const distance = 43;
       this.camera.position.set(
-        state.east - Math.sin(orbitHeading) * Math.cos(this.orbitPitch) * distance,
+        aircraftX - Math.sin(orbitHeading) * Math.cos(this.orbitPitch) * distance,
         planeY + 8 + Math.sin(this.orbitPitch) * distance,
-        -state.north + Math.cos(orbitHeading) * Math.cos(this.orbitPitch) * distance
+        aircraftZ + Math.cos(orbitHeading) * Math.cos(this.orbitPitch) * distance
       );
-      this.camera.lookAt(state.east, planeY + 1.6, -state.north);
+      this.camera.lookAt(aircraftX, planeY + 1.6, aircraftZ);
     }
 
     // Keep volumetric layers centred on the active view so long flights do not
@@ -2573,6 +2568,9 @@ export class A320Scene {
     const sunVisible = sunScreenPosition.z > -1 && sunScreenPosition.z < 1 &&
       Math.abs(sunScreenPosition.x) < 1.25 && Math.abs(sunScreenPosition.y) < 1.25;
     if (!sunVisible) this.godRayPass.uniforms["uStrength"].value = 0;
+
+    this.updateTraffic(_dt);
+    this.streamVisibleTerrain();
 
     if (now - this.lastScreenUpdateMs >= 200) {
       this.updateScreens(state);
@@ -2598,19 +2596,6 @@ export class A320Scene {
     this.previousCameraQuaternion.copy(this.camera.quaternion);
     this.hasPreviousCamera = true;
     this.composer.render(_dt);
-
-    const originCos = Math.max(0.08, Math.cos(this.origin.latitude * Math.PI / 180));
-    const currentLat = this.origin.latitude + state.north / 110540;
-    const currentLon = this.origin.longitude + state.east / (111320 * originCos);
-    const currentTile = mercatorTile(currentLat, currentLon, TILE_ZOOM);
-    if (
-      Math.abs(currentTile.x - this.streamedTileX) >= 1 ||
-      Math.abs(currentTile.y - this.streamedTileY) >= 1
-    ) {
-      this.streamedTileX = currentTile.x;
-      this.streamedTileY = currentTile.y;
-      void Promise.allSettled(this.streamTileWindow(currentTile.x, currentTile.y));
-    }
   }
 
   private updateScreens(state: FlightState): void {
@@ -2673,6 +2658,9 @@ export class A320Scene {
     window.removeEventListener("resize", this.resize);
     this.disposeGroupContents(this.terrainLayer);
     this.disposeGroupContents(this.airportLayer);
+    this.trafficRecords.length = 0;
+    this.tileGroups.clear();
+    this.oceanMaterials.clear();
     this.disposeGroupContents(this.effectLayer);
     this.disposeGroupContents(this.aircraft);
     this.scene.environment?.dispose();
