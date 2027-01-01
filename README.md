@@ -1,13 +1,13 @@
 # A320 Flight Deck — Browser Simulator
 
-A browser-based, real-time Airbus A320-inspired simulation prototype built with TypeScript, Three.js and Vite. It combines an interactive 3D aircraft and flight deck, flight-plan editor, worldwide aerodrome directory, terrain streaming, simplified aerodynamic flight model, keyboard controls, synthetic engine audio and event-driven ATC voice.
+A browser-based, real-time Airbus A320-inspired simulation prototype built with TypeScript, Three.js and Vite. It combines an interactive 3D aircraft and flight deck, a procedural airport environment with terminal/tower/hangars/taxiways, zoomed-in terrain and map streaming with a procedural landscape fallback, a worldwide aerodrome directory parsed off the main thread, a fixed-step rigid-body flight model with provisional aerodynamics, keyboard/gamepad controls, synthetic engine audio and event-driven ATC voice.
 
-> **Important:** This is an educational entertainment prototype, not an approved flight-training device, certified flight simulator, navigation database, aircraft performance tool or source of operational flight information. The flight model is an intentionally simplified point-mass model. It is not an Airbus flight-control-law implementation and must never be used to plan or conduct real aviation operations.
+> **Important:** This is an educational entertainment prototype, not an approved flight-training device, certified flight simulator, navigation database, aircraft performance tool or source of operational flight information. The flight model is an educational rigid-body prototype with provisional aerodynamic coefficients, simplified engines and simplified ground handling. It is not calibrated to Airbus data, is not an Airbus flight-control-law implementation and must never be used to plan or conduct real aviation operations.
 
 ## Requirements
 
-- Node.js 20.19+ or 22.12+
-- npm 10+
+- Node.js 22.12+ (Node 22.24 was used in CI)
+- npm 11.19.1 (the project pins this version to avoid a known npm 10 peer-resolution failure with Vitest)
 - A modern desktop browser with WebGL 2 and Web Audio support
 - Internet access for the live OurAirports, OpenStreetMap and elevation tile datasets
 
@@ -16,6 +16,7 @@ A browser-based, real-time Airbus A320-inspired simulation prototype built with 
 ```bash
 git clone https://github.com/AarnavB/a320-simulator.git
 cd a320-simulator
+npm install --global npm@11.19.1
 npm install
 npm run dev
 ```
@@ -26,6 +27,7 @@ Open the local URL printed by Vite (normally `http://localhost:5173`).
 
 ```bash
 npm run typecheck
+npm run test:run
 npm run build
 npm run preview
 ```
@@ -56,7 +58,13 @@ Use the on-screen Flight Plan, Airports and Systems panels for route setup, airp
 - Elevation: AWS-hosted Tilezen/Mapzen Terrarium terrain tiles. Terrarium RGB pixels are decoded to metres using `(R × 256 + G + B / 256) − 32768`.
 - Aircraft visual proportions are A320-family inspired. This repository does not contain Airbus proprietary 3D assets, aircraft manuals or certified system logic.
 
-The worldwide airport and runway CSVs are fetched on demand in the browser. The simulator initially displays a built-in fallback airport selection while the public directory loads. Terrain and map tiles load around the selected departure airport and re-stream into a 3×3 local tile window as the aircraft moves; remote services may be unavailable or may change their coverage, terms or endpoints.
+The worldwide airport and runway CSVs are fetched on demand and parsed in a dedicated Web Worker, keeping large text parsing off the animation thread. A built-in airport selection is available while the public directory loads or if the data service fails. Terrain and OSM map tiles load at zoom 13 around the selected departure airport and re-stream into a 3×3 local tile window as the aircraft moves. Procedural terrain relief and vertex-colour landscape render immediately and remain as a fallback when remote imagery/elevation are unavailable. The airport buildings and ground layout (terminal, tower, hangars, rescue station, apron, taxiway, stands, service vehicles and trees) are procedural approximations, not surveyed airport meshes or imported OSM building footprints. Remote tile services may be unavailable or change coverage, terms or endpoints.
+
+## Rendering and performance
+
+The terrain window uses airport-scale map tiles instead of the former low-detail regional tiles. Terrain relief is shown before external requests finish. Failed map and elevation requests are handled independently, so one missing service does not remove the other layer or the local scenery. Tile groups are retained while they remain in the 3×3 window and their GPU geometry/material/texture resources are disposed when they leave it. Airport CSV parsing runs in a Web Worker, and airport autocomplete only places a small set of suggestions in the DOM. On lower-power devices, antialiasing and dynamic shadows are reduced, pixel ratio is capped, cockpit canvases update at 5 Hz, and exhaust particles are throttled and hidden at idle. The reflective runway render pass was removed in favour of a less expensive physical material.
+
+The scene is still an approximation: OSM standard raster tiles are map imagery, not satellite photography; procedural airport buildings are generic and not true airport layouts. A real browser/device performance and visual QA pass is still required.
 
 ## Architecture
 
@@ -104,4 +112,4 @@ You can also connect the GitHub repository in the Vercel dashboard. Once the pro
 
 ## Development status and validation
 
-This is the initial engineering foundation. The latest GitHub Actions run for the current feature-branch head passed `npm install`, `npm run typecheck` and `npm run build` (January 1, 2027). This confirms dependency resolution, strict TypeScript checking and Vite bundling; it does not replace browser QA. Terrain/imagery availability, airport-data CORS, WebGL performance, browser audio permissions, runtime controls and flight handling still require testing on target browsers and devices. Operationally accurate A320 systems, procedures, navigation/performance databases, weather, live ATC, traffic separation, failures and certification are explicitly outside the current prototype.
+The feature branch adds Vitest regression tests for fixed-step determinism, thrust/engine behaviour, parking-brake hold, takeoff/rotation, airport reset, input clamping, IAS/TAS reporting, airport lookup and CSV parsing. CI runs a dependency audit, strict type checking, those tests and a production bundle. Passing checks do not replace browser QA, graphics profiling or aerodynamic calibration. Terrain/imagery availability, airport-data CORS, WebGL performance, browser audio permissions, runtime controls and flight handling still require testing on target browsers and devices. Operationally accurate A320 systems, procedures, navigation/performance databases, weather, live ATC, traffic separation, failures and certification are explicitly outside the current prototype.

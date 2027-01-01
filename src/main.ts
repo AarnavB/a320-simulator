@@ -9,20 +9,28 @@ app.innerHTML = `
   <canvas id="sim-canvas" aria-label="Interactive three-dimensional Airbus A320 flight simulator"></canvas>
   <div class="vignette"></div>
   <header class="topbar">
-    <div class="brand"><div class="brand-mark">A<span>320</span></div><div><strong>FLIGHT DECK</strong><small>ENGINEERING SIMULATION · v0.1</small></div></div>
-    <div class="top-actions">
+    <div class="brand glass brand-island">
+      <div class="brand-mark">A<span>320</span></div>
+      <div class="brand-copy">
+        <strong>FLIGHT DECK</strong>
+        <small><span id="route-status">AURA → LYRA</span><i>·</i><span id="flight-clock">00:00:00</span></small>
+      </div>
+    </div>
+    <div class="top-actions glass nav-island">
       <span class="sim-state" id="sim-state"><i></i> PRE-FLIGHT</span>
-      <button class="top-button" data-open="flight"><span>✈</span> FLIGHT PLAN</button>
-      <button class="top-button" data-open="airports"><span>◎</span> AIRPORTS</button>
-      <button class="top-button" data-camera="cockpit">COCKPIT VIEW</button>
-      <button class="top-button icon-button" id="sound-toggle" title="Toggle audio">♫</button>
+      <button class="top-button" data-open="flight"><span>↗</span> Flight plan</button>
+      <button class="top-button" data-open="airports"><span>◎</span> Airports</button>
+      <button class="top-button" data-camera="cockpit">Cockpit</button>
+      <button class="top-button icon-button" id="sound-toggle" title="Toggle audio" aria-label="Toggle audio">♫</button>
     </div>
   </header>
 
-  <section class="hud-left glass">
-    <div class="hud-title">PRIMARY FLIGHT DATA <span class="live-dot"></span></div>
-    <div class="hud-big"><span id="hud-speed">000</span><small>KT</small></div>
-    <div class="hud-label">INDICATED AIRSPEED</div>
+  <section class="hud-left glass flight-island" aria-label="Primary flight data">
+    <div class="hud-title"><span>FLIGHT DATA</span><span class="live-badge"><i class="live-dot"></i> LIVE</span></div>
+    <div class="primary-readout">
+      <div class="hud-big"><span id="hud-speed">000</span><small>KT</small></div>
+      <div class="hud-label">INDICATED AIRSPEED</div>
+    </div>
     <div class="hud-grid">
       <div><span>ALTITUDE</span><strong id="hud-altitude">00000</strong><small>FT</small></div>
       <div><span>HEADING</span><strong id="hud-heading">000</strong><small>°</small></div>
@@ -32,25 +40,27 @@ app.innerHTML = `
     <div class="attitude-strip"><span id="hud-bank">BANK 0.0°</span><span id="hud-pitch">PITCH 0.0°</span><span id="hud-g">1.0 G</span></div>
   </section>
 
-  <section class="hud-right glass">
-    <div class="hud-title">AIRCRAFT SYSTEMS</div>
-    <div class="system-row"><span>ENG 1 / 2</span><strong id="hud-engines" class="status-off">OFFLINE</strong></div>
+  <section class="hud-right glass systems-island" aria-label="Aircraft systems">
+    <div class="hud-title"><span>AIRCRAFT SYSTEMS</span><span class="system-indicator"></span></div>
+    <div class="system-row"><span>ENGINES</span><strong id="hud-engines" class="status-off">OFFLINE</strong></div>
     <div class="system-row"><span>ENGINE N1</span><strong id="hud-n1">0 / 0%</strong></div>
     <div class="system-row"><span>FUEL ON BOARD</span><strong id="hud-fuel">11,800 KG</strong></div>
     <div class="system-row"><span>FLAPS / SLATS</span><strong id="hud-flaps">1</strong></div>
     <div class="system-row"><span>LANDING GEAR</span><strong id="hud-gear">DOWN</strong></div>
     <div class="system-row"><span>AUTOPILOT</span><strong id="hud-ap">OFF</strong></div>
+    <div class="system-row"><span>ANGLE OF ATTACK</span><strong id="hud-alpha">0.0°</strong></div>
+    <div class="system-row"><span>SIDESLIP</span><strong id="hud-beta">0.0°</strong></div>
     <div class="warning-line" id="warning-line">ALL SYSTEMS STANDBY</div>
   </section>
 
-  <div class="quickbar glass">
-    <button data-open="flight"><b>FPL</b><small>FLIGHT PLAN</small></button>
-    <button data-open="airports"><b>APT</b><small>AIRPORTS</small></button>
-    <button data-open="systems"><b>SYS</b><small>SYSTEMS</small></button>
-    <button data-camera="chase"><b>EXT</b><small>EXTERNAL</small></button>
-    <button data-camera="tower"><b>TWR</b><small>TOWER</small></button>
+  <nav class="quickbar glass quick-island" aria-label="Simulator tools">
+    <button data-open="flight"><b>↗</b><small>FLIGHT PLAN</small></button>
+    <button data-open="airports"><b>◎</b><small>AIRPORTS</small></button>
+    <button data-open="systems"><b>⌘</b><small>SYSTEMS</small></button>
+    <button data-camera="chase"><b>◈</b><small>EXTERNAL</small></button>
+    <button data-camera="tower"><b>⌑</b><small>TOWER</small></button>
     <button id="pause-button"><b>Ⅱ</b><small>PAUSE</small></button>
-  </div>
+  </nav>
 
   <aside class="drawer glass" id="drawer">
     <div class="drawer-head">
@@ -60,8 +70,8 @@ app.innerHTML = `
     <div id="flight-content" class="drawer-content">
       <div class="section-caption">ROUTE SETUP <span>01 / FMS</span></div>
       <div class="field-grid">
-        <label>DEPARTURE ICAO<input id="dep-input" list="airport-options" value="VOBL" autocomplete="off"></label>
-        <label>DESTINATION ICAO<input id="dest-input" list="airport-options" value="VIDP" autocomplete="off"></label>
+        <label>DEPARTURE ICAO<input id="dep-input" list="airport-options" value="AURA" autocomplete="off"></label>
+        <label>DESTINATION ICAO<input id="dest-input" list="airport-options" value="LYRA" autocomplete="off"></label>
         <label>DEPARTURE RUNWAY<input id="runway-input" list="runway-options" placeholder="AUTO"></label>
         <label>CRUISE LEVEL (FL)<input id="cruise-input" type="number" min="50" max="390" step="10" value="350"></label>
         <label>CALLSIGN<input id="callsign-input" maxlength="8" value="AIB320"></label>
@@ -81,11 +91,11 @@ app.innerHTML = `
       <p class="micro-note">Planning data is for simulation use. Runway availability, procedures, weather, NOTAMs and clearances are not verified for real-world operations.</p>
     </div>
     <div id="airports-content" class="drawer-content hidden">
-      <div class="section-caption">WORLDWIDE AERODROMES <span id="airport-count">LOADING</span></div>
+      <div class="section-caption">AURELIA AIRPORT NETWORK <span id="airport-count">LOADING</span></div>
       <input id="airport-search" class="search-input" placeholder="Search ICAO, IATA, airport or city…" autocomplete="off">
       <div class="airport-filter"><button class="filter-chip active" data-filter="all">ALL TYPES</button><button class="filter-chip" data-filter="large_airport">LARGE</button><button class="filter-chip" data-filter="medium_airport">MEDIUM</button><button class="filter-chip" data-filter="small_airport">SMALL</button></div>
       <div id="airport-results" class="airport-results"></div>
-      <div class="micro-note" id="airport-source">Data source: OurAirports community dataset. Select an airport to use as departure or destination.</div>
+      <div class="micro-note" id="airport-source">A custom procedural region with twelve selectable airports, regional highways, terrain and cities.</div>
     </div>
     <div id="systems-content" class="drawer-content hidden">
       <div class="section-caption">FLIGHT DECK CONTROLS <span>02 / ECAM</span></div>
@@ -131,10 +141,7 @@ app.innerHTML = `
     </div>
   </div>
 
-  <div class="bottom-status">
-    <span id="route-status">VOBL → VIDP</span><i></i><span id="flight-clock">00:00:00</span><i></i><span id="world-status">TERRAIN STREAMING</span>
-    <span class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · Elevation © AWS Terrain Tiles</span>
-  </div>
+  <div class="bottom-status" aria-hidden="true"><span id="world-status">AURELIA WORLD GENERATING</span><span id="environment-status">SIM 16:36 · DAY / CLEAR</span></div>
 
   <div id="toast" class="toast"></div>
   <div id="crash-overlay" class="crash-overlay hidden"><div class="crash-card"><span>FLIGHT TERMINATED</span><h1>CRASH DETECTED</h1><p id="crash-reason"></p><button id="restart-flight">RESTART AT DEPARTURE</button></div></div>
@@ -144,8 +151,8 @@ app.innerHTML = `
 const canvas = document.querySelector<HTMLCanvasElement>("#sim-canvas")!;
 const world = new A320Scene(canvas);
 const airports = new AirportRepository();
-let departure = airports.find("VOBL")!;
-let destination = airports.find("VIDP")!;
+let departure = airports.find("AURA")!;
+let destination = airports.find("LYRA")!;
 let waypoints: Airport[] = [];
 let runwayHeading = 0;
 let cameraMode: CameraMode = "chase";
@@ -158,6 +165,9 @@ let lastAtc: Record<string, boolean> = {};
 let lastFrame = performance.now();
 let uiTime = 0;
 let toastTimer = 0;
+let airportSearchTimer = 0;
+let lastAudioUpdate = 0;
+let crashPresented = false;
 let searchFilter = "all";
 let shownAirports: Airport[] = [];
 const sim = new A320Simulation({ airportElevationM: departure.elevationFt * 0.3048, runwayHeadingDeg: 0 });
@@ -166,7 +176,10 @@ let atc: ATCController;
 
 function $(id: string): HTMLElement { return document.getElementById(id)!; }
 function input(id: string): HTMLInputElement { return $(id) as HTMLInputElement; }
-function text(id: string, value: string): void { $(id).textContent = value; }
+function text(id: string, value: string): void {
+  const node = $(id);
+  if (node.textContent !== value) node.textContent = value;
+}
 function toast(message: string): void {
   const node = $("toast");
   node.textContent = message;
@@ -181,6 +194,7 @@ function writeAtc(message: string): void {
   time.textContent = "TWR";
   p.append(time, document.createTextNode(message));
   log.append(p);
+  while (log.childElementCount > 12) log.firstElementChild?.remove();
   log.scrollTop = log.scrollHeight;
 }
 
@@ -198,9 +212,6 @@ function routeSummary(): void {
       ${i > 0 && i < route.length - 1 ? `<button class="remove-fix" data-remove-fix="${i - 1}">×</button>` : ""}
     </div>`).join("");
   text("route-status", `${departure.ident} → ${destination.ident}`);
-  document.querySelectorAll<HTMLElement>("[data-remove-fix]").forEach(el => el.addEventListener("click", () => {
-    waypoints.splice(Number(el.dataset.removeFix), 1); routeSummary();
-  }));
 }
 
 function escapeHtml(value: string): string {
@@ -224,26 +235,25 @@ function renderAirportResults(query = ""): void {
   let results = airports.search(query, 140);
   if (searchFilter !== "all") results = results.filter(a => a.type === searchFilter);
   shownAirports = results;
-  text("airport-count", `${airports.airports.length.toLocaleString()} DATABASE`);
-  $("airport-source").textContent = `Source: ${airports.source}. All listed aerodromes are selectable as flight-plan waypoints.`;
+  text("airport-count", `${airports.airports.length.toLocaleString()} AIRPORTS`);
+  $("airport-source").textContent = `World: ${airports.source}. All twelve regional airports are selectable as flight-plan waypoints.`;
   $("airport-results").innerHTML = results.map(a => `
     <div class="airport-row">
       <div class="airport-ident"><span>◎</span><strong>${escapeHtml(a.ident)}</strong><small>${escapeHtml(a.iata || a.type.replace("_airport", "").toUpperCase())}</small></div>
       <div class="airport-details"><strong>${escapeHtml(a.name)}</strong><small>${escapeHtml(a.municipality)} · ${escapeHtml(a.country)} · ${Math.round(a.elevationFt)} FT</small></div>
       <div class="airport-actions"><button data-set-dep="${escapeHtml(a.ident)}" title="Set departure">DEP</button><button data-set-dest="${escapeHtml(a.ident)}" title="Set destination">ARR</button></div>
     </div>`).join("") || `<div class="empty-state">No matching airports. Try an ICAO or city name.</div>`;
-  document.querySelectorAll<HTMLButtonElement>("[data-set-dep]").forEach(button => button.addEventListener("click", () => {
-    const airport = airports.find(button.dataset.setDep || "");
-    if (airport) { departure = airport; input("dep-input").value = airport.ident; refreshRunways().then(routeSummary); toast(`${airport.ident} selected as departure`); }
-  }));
-  document.querySelectorAll<HTMLButtonElement>("[data-set-dest]").forEach(button => button.addEventListener("click", () => {
-    const airport = airports.find(button.dataset.setDest || "");
-    if (airport) { destination = airport; input("dest-input").value = airport.ident; routeSummary(); toast(`${airport.ident} selected as destination`); }
-  }));
 }
 
-function renderDatalist(): void {
-  $("airport-options").innerHTML = airports.airports.map(a =>
+function renderDatalist(query = ""): void {
+  // Keep the browser datalist deliberately small. Dumping the full worldwide CSV into
+  // a native <datalist> creates tens of thousands of DOM nodes and stalls input/rendering.
+  const q = query.trim();
+  const suggestions = q
+    ? airports.search(q, 40)
+    : airports.airports.filter(a => a.type === "large_airport").slice(0, 60);
+
+  $("airport-options").innerHTML = suggestions.map(a =>
     `<option value="${escapeHtml(a.ident)}">${escapeHtml(a.name)} · ${escapeHtml(a.municipality)} ${escapeHtml(a.iata)}</option>`
   ).join("");
 }
@@ -268,8 +278,10 @@ async function applyFlightPlan(reset = true): Promise<void> {
   text("route-status", `${departure.ident} → ${destination.ident}`);
   atc.reset();
   atc.say(`${input("callsign-input").value || "AIB320"}, flight plan loaded. Departure ${departure.ident}, destination ${destination.ident}.`);
-  await world.setOrigin(departure, airports.airports, runwayHeading);
-  text("world-status", "REAL TERRAIN · STREAMED");
+  text("world-status", "AURELIA WORLD READY · VIEW STREAMING");
+  void world.setOrigin(departure, airports.airports, runwayHeading).then(() => {
+    text("world-status", "AURELIA WORLD BUILT · TRAFFIC ACTIVE");
+  });
   toast(`Flight plan loaded · ${departure.ident} to ${destination.ident}`);
 }
 
@@ -277,7 +289,7 @@ function openDrawer(name: "flight" | "airports" | "systems"): void {
   $("drawer").classList.add("open");
   ["flight", "airports", "systems"].forEach(id => $(`${id}-content`).classList.toggle("hidden", id !== name));
   text("drawer-title", name === "flight" ? "Flight plan" : name === "airports" ? "Airport directory" : "Aircraft systems");
-  text("drawer-eyebrow", name === "flight" ? "FLIGHT MANAGEMENT" : name === "airports" ? "GLOBAL AERODROMES" : "SYSTEMS / ECAM");
+  text("drawer-eyebrow", name === "flight" ? "FLIGHT MANAGEMENT" : name === "airports" ? "AURELIA REGION" : "SYSTEMS / ECAM");
   if (name === "airports") renderAirportResults(input("airport-search").value);
 }
 
@@ -305,7 +317,8 @@ function toggleGear(): void {
 function toggleEngine(): void {
   apuOn = true;
   sim.controls.engineRunning = !sim.controls.engineRunning;
-  sim.controls.thrust = sim.controls.engineRunning ? 0.18 : 0;
+  // Starting/stopping engines does not move the thrust levers; idle thrust is modelled separately.
+  sim.controls.thrust = 0;
   if (sim.controls.engineRunning) {
     sim.controls.brakes = 0.7;
     audio.start();
@@ -316,7 +329,8 @@ function toggleEngine(): void {
   }
   toggleState("engine-start-status", sim.controls.engineRunning);
   text("hud-engines", sim.controls.engineRunning ? "RUNNING" : "OFFLINE");
-  $("hud-engines").className = sim.controls.engineRunning ? "status-on" : "status-off";
+  const engineClass = sim.controls.engineRunning ? "status-on" : "status-off";
+  if ($("hud-engines").className !== engineClass) $("hud-engines").className = engineClass;
 }
 
 function onCockpitAction(action: string): void {
@@ -330,11 +344,17 @@ function onCockpitAction(action: string): void {
   } else if (action === "thrust") {
     if (!sim.controls.engineRunning) toggleEngine();
     sim.controls.thrust = Math.min(1, sim.controls.thrust + 0.05);
-    input("thrust-slider").value = String(Math.round(sim.controls.thrust * 100));
+    const thrustSlider = input("thrust-slider");
+  if (document.activeElement !== thrustSlider) {
+    thrustSlider.value = String(Math.round(sim.controls.thrust * 100));
+  }
   } else if (action === "sidestick") {
     toast("Sidestick flight-control input is available from W/A/S/D or your joystick.");
   } else if (action === "gear") {
     toggleGear();
+  } else if (action === "parking-brake") {
+    sim.controls.brakes = sim.controls.brakes > 0.5 ? 0 : 0.7;
+    toggleState("brake-value", sim.controls.brakes > 0.5, "SET", "RELEASED");
   } else if (action === "flaps") {
     sim.controls.flaps = (sim.controls.flaps + 1) % 4;
     text("flaps-value", String(sim.controls.flaps));
@@ -349,9 +369,13 @@ function onCockpitAction(action: string): void {
   } else if (action.includes("anti-ice")) {
     sim.controls.antiIce = !sim.controls.antiIce; toggleState("antiice-status", sim.controls.antiIce);
   } else if (action.includes("beacon")) {
-    beaconOn = !beaconOn; toggleState("beacon-status", beaconOn);
+    beaconOn = !beaconOn;
+    sim.controls.beaconOn = beaconOn;
+    toggleState("beacon-status", beaconOn);
   } else if (action.includes("land")) {
-    landingLightsOn = !landingLightsOn; toggleState("lights-status", landingLightsOn);
+    landingLightsOn = !landingLightsOn;
+    sim.controls.landingLightsOn = landingLightsOn;
+    toggleState("lights-status", landingLightsOn);
   } else if (action.includes("hyd") || action.includes("fuel") || action.includes("pump") || action.includes("bat")) {
     toast(`${action.replace("switch-", "").toUpperCase()} switch selected`);
   }
@@ -360,8 +384,9 @@ function onCockpitAction(action: string): void {
 function setCamera(mode: CameraMode): void {
   cameraMode = mode;
   world.setCamera(mode);
+  document.body.classList.toggle("camera-cockpit", mode === "cockpit");
   document.querySelectorAll<HTMLElement>("[data-camera]").forEach(b => b.classList.toggle("selected", b.dataset.camera === mode));
-  toast(mode === "cockpit" ? "Flight deck camera" : mode === "tower" ? "Tower camera" : "External chase camera");
+  toast(mode === "cockpit" ? "Flight deck camera · immersive HUD" : mode === "tower" ? "Tower camera" : "External chase camera");
 }
 
 function handleKeys(event: KeyboardEvent, down: boolean): void {
@@ -399,6 +424,7 @@ window.addEventListener("keydown", e => handleKeys(e, true));
 window.addEventListener("keyup", e => handleKeys(e, false));
 
 function setPaused(value: boolean): void {
+  if (paused === value) return;
   paused = value;
   $("paused-overlay").classList.toggle("hidden", !paused);
   $("pause-button").classList.toggle("selected", paused);
@@ -430,18 +456,23 @@ function updateHud(): void {
   text("hud-flaps", String(sim.controls.flaps));
   text("hud-gear", sim.controls.gearDown ? "DOWN" : "UP");
   text("hud-ap", sim.controls.autopilot ? "AP1 ENGAGED" : "OFF");
+  text("hud-alpha", `${s.angleOfAttackDeg.toFixed(1)}°`);
+  text("hud-beta", `${s.sideslipDeg.toFixed(1)}°`);
   text("thrust-value", `${Math.round(sim.controls.thrust * 100)}%`);
   text("hud-engines", sim.controls.engineRunning ? "RUNNING" : "OFFLINE");
   $("hud-engines").className = sim.controls.engineRunning ? "status-on" : "status-off";
   text("sim-state", s.crash ? "CRASHED" : s.onGround ? sim.speedKt > 1 ? "TAXI / TAKEOFF" : "PARKED" : "AIRBORNE");
-  $("sim-state").classList.toggle("airborne", !s.onGround);
+  const simState = $("sim-state");
+  if (simState.classList.contains("airborne") === s.onGround) simState.classList.toggle("airborne", !s.onGround);
   let warning = "ALL SYSTEMS NOMINAL";
   if (s.stalled) warning = "STALL · INCREASE AOA / CHECK SPEED";
   else if (s.overspeed) warning = "OVERSPEED · REDUCE THRUST";
   else if (!sim.controls.gearDown && s.radioAltitudeFt < 2500) warning = "GEAR UP · CHECK LANDING CONFIG";
   else if (s.radioAltitudeFt < 500 && !s.onGround) warning = "LOW ALTITUDE";
   text("warning-line", warning);
-  $("warning-line").classList.toggle("warning", warning !== "ALL SYSTEMS NOMINAL");
+  const warningLine = $("warning-line");
+  const warningActive = warning !== "ALL SYSTEMS NOMINAL";
+  if (warningLine.classList.contains("warning") !== warningActive) warningLine.classList.toggle("warning", warningActive);
   const total = Math.floor(s.flightTime);
   text("flight-clock", `${String(Math.floor(total / 3600)).padStart(2,"0")}:${String(Math.floor(total / 60) % 60).padStart(2,"0")}:${String(total % 60).padStart(2,"0")}`);
   input("thrust-slider").value = String(Math.round(sim.controls.thrust * 100));
@@ -489,13 +520,20 @@ function frame(now: number): void {
     sim.step(dt);
     updateATC();
   }
-  audio?.update(sim.state.engineN1);
-  world.update(sim.state, dt);
+  if (now - lastAudioUpdate >= 100) {
+    audio?.update(sim.state.engineN1);
+    lastAudioUpdate = now;
+  }
+  world.update(sim.state, dt, sim.controls);
   uiTime += dt;
   if (uiTime > 0.1) { updateHud(); uiTime = 0; }
-  if (sim.state.crash) {
+  if (sim.state.crash && !crashPresented) {
+    crashPresented = true;
     $("crash-overlay").classList.remove("hidden");
     text("crash-reason", sim.state.crashReason);
+  } else if (!sim.state.crash && crashPresented) {
+    crashPresented = false;
+    $("crash-overlay").classList.add("hidden");
   }
 }
 
@@ -508,7 +546,43 @@ function bindUI(): void {
   $("add-waypoint").addEventListener("click", addWaypoint);
   input("waypoint-input").addEventListener("keydown", e => { if (e.key === "Enter") addWaypoint(); });
   $("load-plan").addEventListener("click", () => void applyFlightPlan(true));
-  $("airport-search").addEventListener("input", () => renderAirportResults(input("airport-search").value));
+  $("airport-search").addEventListener("input", () => {
+    window.clearTimeout(airportSearchTimer);
+    airportSearchTimer = window.setTimeout(() => {
+      renderAirportResults(input("airport-search").value);
+    }, 75);
+  });
+  $("airport-results").addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-set-dep], [data-set-dest]");
+    if (!button) return;
+    if (button.dataset.setDep) {
+      const airport = airports.find(button.dataset.setDep);
+      if (!airport) return;
+      departure = airport;
+      input("dep-input").value = airport.ident;
+      void refreshRunways().then(routeSummary);
+      toast(`${airport.ident} selected as departure`);
+    } else if (button.dataset.setDest) {
+      const airport = airports.find(button.dataset.setDest);
+      if (!airport) return;
+      destination = airport;
+      input("dest-input").value = airport.ident;
+      routeSummary();
+      toast(`${airport.ident} selected as destination`);
+    }
+  });
+  $("route-list").addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-remove-fix]");
+    if (!button) return;
+    const index = Number(button.dataset.removeFix);
+    if (Number.isInteger(index) && index >= 0 && index < waypoints.length) {
+      waypoints.splice(index, 1);
+      routeSummary();
+    }
+  });
+  ["dep-input", "dest-input", "waypoint-input"].forEach(id => {
+    input(id).addEventListener("input", () => renderDatalist(input(id).value));
+  });
   document.querySelectorAll<HTMLElement>("[data-filter]").forEach(button => button.addEventListener("click", () => {
     searchFilter = button.dataset.filter || "all";
     document.querySelectorAll(".filter-chip").forEach(b => b.classList.toggle("active", b === button));
@@ -531,11 +605,20 @@ function bindUI(): void {
   $("athr-button").addEventListener("click", () => { sim.controls.autothrust = !sim.controls.autothrust; toggleState("athr-status", sim.controls.autothrust); });
   $("gear-button").addEventListener("click", toggleGear);
   $("antiice-button").addEventListener("click", () => { sim.controls.antiIce = !sim.controls.antiIce; toggleState("antiice-status", sim.controls.antiIce); });
-  $("beacon-button").addEventListener("click", () => { beaconOn = !beaconOn; toggleState("beacon-status", beaconOn); });
-  $("lights-button").addEventListener("click", () => { landingLightsOn = !landingLightsOn; toggleState("lights-status", landingLightsOn); });
+  $("beacon-button").addEventListener("click", () => {
+    beaconOn = !beaconOn;
+    sim.controls.beaconOn = beaconOn;
+    toggleState("beacon-status", beaconOn);
+  });
+  $("lights-button").addEventListener("click", () => {
+    landingLightsOn = !landingLightsOn;
+    sim.controls.landingLightsOn = landingLightsOn;
+    toggleState("lights-status", landingLightsOn);
+  });
   $("pause-button").addEventListener("click", () => setPaused(!paused));
   $("resume-flight").addEventListener("click", () => setPaused(false));
   $("restart-flight").addEventListener("click", () => {
+    crashPresented = false;
     $("crash-overlay").classList.add("hidden");
     lastAtc = {};
     void applyFlightPlan(true);
@@ -630,7 +713,7 @@ function boot(): void {
   routeSummary();
   toggleState("engine-start-status", false);
   void world.setOrigin(departure, airports.airports, runwayHeading);
-  atc.say("Flight deck powered. Select flight plan and start the engines when ready.");
+  atc.say("Flight deck powered. Parking brake set. Release it with B or the PARK BRAKE control before taxi. Start the engines when ready.");
   requestAnimationFrame(frame);
   void airports.load(message => {
     toast(message);
@@ -638,14 +721,21 @@ function boot(): void {
     renderAirportResults(input("airport-search").value);
     routeSummary();
     if (!airports.find(departure.ident)) {
-      departure = airports.find("VOBL") ?? airports.airports[0];
+      departure = airports.find("AURA") ?? airports.airports[0];
       input("dep-input").value = departure.ident;
     }
   }).then(() => {
     renderDatalist();
     renderAirportResults(input("airport-search").value);
-    void refreshRunways().then(() => routeSummary());
-    text("world-status", "AIRPORT DATA READY");
+    void refreshRunways().then(() => {
+      // Re-align the initial aircraft state with the selected runway once the
+      // runway database has supplied its real heading and airport elevation.
+      sim.setAirport(departure.elevationFt, runwayHeading);
+      sim.state.targetHeadingDeg = runwayHeading;
+      void world.setOrigin(departure, airports.airports, runwayHeading);
+      routeSummary();
+    });
+    text("world-status", "AURELIA NETWORK READY · WORLD STREAMING");
   });
   world.renderer.domElement.addEventListener("webglcontextlost", (e: Event) => {
     e.preventDefault();
