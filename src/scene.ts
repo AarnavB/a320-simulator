@@ -2182,7 +2182,7 @@ export class A320Scene {
     const x0 = tileX * WORLD_TILE_METERS;
     const z0 = tileZ * WORLD_TILE_METERS;
     const probes: Array<[number, number]> = [
-      [0.14, 0.14], [0.86, 0.86], [0.5, 0.5]
+      [0.08, 0.08], [0.92, 0.08], [0.08, 0.92], [0.92, 0.92], [0.5, 0.5]
     ];
     for (const [u, v] of probes) {
       const targetX = x0 + u * WORLD_TILE_METERS;
@@ -2191,7 +2191,7 @@ export class A320Scene {
       const targetGround = water ?? worldTerrainElevation(targetX, targetZ);
       const targetY = targetGround - this.worldOriginElevationM + 12;
       let blocked = false;
-      for (const t of [0.52]) {
+      for (const t of [0.38, 0.66]) {
         const sampleX = lerp(this.camera.position.x, targetX, t);
         const sampleZ = lerp(this.camera.position.z, targetZ, t);
         const rayY = lerp(this.camera.position.y, targetY, t);
