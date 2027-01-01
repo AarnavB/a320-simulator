@@ -366,9 +366,13 @@ function onCockpitAction(action: string): void {
   } else if (action.includes("anti-ice")) {
     sim.controls.antiIce = !sim.controls.antiIce; toggleState("antiice-status", sim.controls.antiIce);
   } else if (action.includes("beacon")) {
-    beaconOn = !beaconOn; toggleState("beacon-status", beaconOn);
+    beaconOn = !beaconOn;
+    sim.controls.beaconOn = beaconOn;
+    toggleState("beacon-status", beaconOn);
   } else if (action.includes("land")) {
-    landingLightsOn = !landingLightsOn; toggleState("lights-status", landingLightsOn);
+    landingLightsOn = !landingLightsOn;
+    sim.controls.landingLightsOn = landingLightsOn;
+    toggleState("lights-status", landingLightsOn);
   } else if (action.includes("hyd") || action.includes("fuel") || action.includes("pump") || action.includes("bat")) {
     toast(`${action.replace("switch-", "").toUpperCase()} switch selected`);
   }
@@ -517,7 +521,7 @@ function frame(now: number): void {
     audio?.update(sim.state.engineN1);
     lastAudioUpdate = now;
   }
-  world.update(sim.state, dt);
+  world.update(sim.state, dt, sim.controls);
   uiTime += dt;
   if (uiTime > 0.1) { updateHud(); uiTime = 0; }
   if (sim.state.crash && !crashPresented) {
@@ -598,8 +602,16 @@ function bindUI(): void {
   $("athr-button").addEventListener("click", () => { sim.controls.autothrust = !sim.controls.autothrust; toggleState("athr-status", sim.controls.autothrust); });
   $("gear-button").addEventListener("click", toggleGear);
   $("antiice-button").addEventListener("click", () => { sim.controls.antiIce = !sim.controls.antiIce; toggleState("antiice-status", sim.controls.antiIce); });
-  $("beacon-button").addEventListener("click", () => { beaconOn = !beaconOn; toggleState("beacon-status", beaconOn); });
-  $("lights-button").addEventListener("click", () => { landingLightsOn = !landingLightsOn; toggleState("lights-status", landingLightsOn); });
+  $("beacon-button").addEventListener("click", () => {
+    beaconOn = !beaconOn;
+    sim.controls.beaconOn = beaconOn;
+    toggleState("beacon-status", beaconOn);
+  });
+  $("lights-button").addEventListener("click", () => {
+    landingLightsOn = !landingLightsOn;
+    sim.controls.landingLightsOn = landingLightsOn;
+    toggleState("lights-status", landingLightsOn);
+  });
   $("pause-button").addEventListener("click", () => setPaused(!paused));
   $("resume-flight").addEventListener("click", () => setPaused(false));
   $("restart-flight").addEventListener("click", () => {
