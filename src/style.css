@@ -143,6 +143,32 @@ button { color: inherit; }
 .control-buttons em { color: var(--cyan); font-style: normal; }
 .bottom-status { position: absolute; bottom: 10px; left: 24px; right: 24px; z-index: 2; display: flex; align-items: center; gap: 10px; color: #91a7b4; font: 8px "DM Mono", monospace; letter-spacing: .3px; }
 .bottom-status i { width: 3px; height: 3px; background: #4e7285; border-radius: 50%; }
+/* Immersive flight-deck camera: keep the outside view clear of desktop HUD cards. */
+body.camera-cockpit .hud-left,
+body.camera-cockpit .hud-right,
+body.camera-cockpit .atc-panel,
+body.camera-cockpit .flight-controls,
+body.camera-cockpit .bottom-status,
+body.camera-cockpit .map-attribution,
+body.camera-cockpit .vignette {
+  display: none !important;
+}
+body.camera-cockpit .topbar {
+  height: 54px;
+  background: linear-gradient(180deg, rgba(4,12,21,.78), rgba(4,12,21,.12));
+  border-bottom-color: rgba(167,203,223,.08);
+}
+body.camera-cockpit .quickbar {
+  opacity: .18;
+  transform: translateY(72%);
+  transition: opacity .2s ease, transform .2s ease;
+}
+body.camera-cockpit .quickbar:hover,
+body.camera-cockpit .quickbar:focus-within {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .map-attribution { margin-left: auto; color: rgba(226,239,245,.64); font-size: 7px; }
 .map-attribution a { color: #a9dff1; text-decoration: none; }
 .toast { position: absolute; z-index: 20; left: 50%; top: 94px; transform: translate(-50%,-10px); padding: 10px 16px; border: 1px solid rgba(121,213,243,.35); background: rgba(5,19,30,.94); border-radius: 4px; color: #dff5fc; font: 9px "DM Mono", monospace; opacity: 0; pointer-events: none; transition: .2s; }
