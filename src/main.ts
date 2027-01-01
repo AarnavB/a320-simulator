@@ -135,7 +135,7 @@ app.innerHTML = `
 
   <div class="bottom-status">
     <span id="route-status">AURA → LYRA</span><i></i><span id="flight-clock">00:00:00</span><i></i><span id="world-status">AURELIA WORLD GENERATING</span><i></i><span id="environment-status">SIM 16:36 · DAY / CLEAR</span>
-    <span class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · Elevation © AWS Terrain Tiles</span>
+    <span class="map-attribution">AURELIA WORLD ENGINE · 12 AIRPORTS · PROCEDURAL TERRAIN / ROADS / TRAFFIC</span>
   </div>
 
   <div id="toast" class="toast"></div>
