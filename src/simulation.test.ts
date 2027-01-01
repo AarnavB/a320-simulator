@@ -99,7 +99,21 @@ describe("A320Simulation fixed-step integration", () => {
         fuelKg: sim.state.fuelKg
       })
     ).toBe(false);
-    expect(sim.state.onGround).toBe(false);
+    expect(
+      sim.state.onGround,
+      JSON.stringify({
+        onGround: sim.state.onGround,
+        altitudeM: sim.state.altitudeM,
+        speedMps: sim.state.speedMps,
+        indicatedAirspeedKt: sim.state.indicatedAirspeedKt,
+        angleOfAttackDeg: sim.state.angleOfAttackDeg,
+        pitchDeg: sim.state.pitchDeg,
+        bankDeg: sim.state.bankDeg,
+        verticalSpeedMps: sim.state.verticalSpeedMps,
+        engineN1: sim.state.engineN1,
+        gLoad: sim.state.gLoad
+      })
+    ).toBe(false);
     expect(sim.state.altitudeM).toBeGreaterThan(1.2);
     expect(sim.state.indicatedAirspeedKt).toBeGreaterThan(140);
   });
