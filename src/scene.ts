@@ -1668,17 +1668,26 @@ export class A320Scene {
       const end = worldPositionForAirport(nearest);
       const dx = end.x - start.x;
       const dz = end.z - start.z;
-      const length = Math.max(1, Math.hypot(dx, dz));
+      const centreDistance = Math.max(1, Math.hypot(dx, dz));
+      const directionX = dx / centreDistance;
+      const directionZ = dz / centreDistance;
+      // Highways terminate at city access rings, not at runway centres.
+      const accessOffset = Math.min(5600, centreDistance * 0.22);
+      const roadStart = new THREE.Vector2(start.x + directionX * accessOffset, start.z + directionZ * accessOffset);
+      const roadEnd = new THREE.Vector2(end.x - directionX * accessOffset, end.z - directionZ * accessOffset);
+      const roadDx = roadEnd.x - roadStart.x;
+      const roadDz = roadEnd.y - roadStart.y;
+      const length = Math.max(1, Math.hypot(roadDx, roadDz));
       const bend = (deterministicNoise(start.x * 0.0001, start.z * 0.0001) - 0.5) * Math.min(18000, length * 0.24);
-      const perpendicularX = -dz / length;
-      const perpendicularZ = dx / length;
+      const perpendicularX = -roadDz / length;
+      const perpendicularZ = roadDx / length;
       const points: THREE.Vector2[] = [];
       for (let i = 0; i <= 64; i++) {
         const t = i / 64;
         const curve = Math.sin(Math.PI * t) * bend;
         points.push(new THREE.Vector2(
-          THREE.MathUtils.lerp(start.x, end.x, t) + perpendicularX * curve,
-          THREE.MathUtils.lerp(start.z, end.z, t) + perpendicularZ * curve
+          THREE.MathUtils.lerp(roadStart.x, roadEnd.x, t) + perpendicularX * curve,
+          THREE.MathUtils.lerp(roadStart.y, roadEnd.y, t) + perpendicularZ * curve
         ));
       }
       links.push({ points, width: 22 });
@@ -1723,9 +1732,24 @@ export class A320Scene {
     const random = this.makeTileRandom(tileX, tileZ, hub.ident.charCodeAt(0) * 13);
     const spacing = cityDistance < 9000 ? 560 : cityDistance < 17500 ? 840 : 1220;
     const roadLines: Array<{ points: THREE.Vector2[]; width: number }> = [];
-    const half = WORLD_TILE_METERS * 0.5;
     const tileMinX = tileOriginX, tileMaxX = tileOriginX + WORLD_TILE_METERS;
     const tileMinZ = tileOriginZ, tileMaxZ = tileOriginZ + WORLD_TILE_METERS;
+    const isRunwayProtectionArea = (x: number, z: number) => WORLD_AIRPORTS.some(airport => {
+      const point = worldPositionForAirport(airport);
+      return Math.hypot(x - point.x, z - point.z) < 4300;
+    });
+    const addRoadSegments = (points: THREE.Vector2[], width: number) => {
+      let segment: THREE.Vector2[] = [];
+      const flush = () => {
+        if (segment.length >= 2) roadLines.push({ points: segment, width });
+        segment = [];
+      };
+      for (const point of points) {
+        if (isRunwayProtectionArea(point.x, point.y)) flush();
+        else segment.push(point);
+      }
+      flush();
+    };
     const firstX = Math.ceil((tileMinX - hubPosition.x) / spacing);
     const lastX = Math.floor((tileMaxX - hubPosition.x) / spacing);
     for (let roadIndex = firstX; roadIndex <= lastX; roadIndex++) {
@@ -1736,7 +1760,7 @@ export class A320Scene {
         const gentleCurve = Math.sin((z - hubPosition.z) * 0.00055 + roadIndex * 0.7) * 7.5;
         points.push(new THREE.Vector2(roadX + gentleCurve, z));
       }
-      roadLines.push({ points, width: roadIndex % 4 === 0 ? 19 : 8.5 });
+      addRoadSegments(points, roadIndex % 4 === 0 ? 19 : 8.5);
     }
     const firstZ = Math.ceil((tileMinZ - hubPosition.z) / spacing);
     const lastZ = Math.floor((tileMaxZ - hubPosition.z) / spacing);
@@ -1748,7 +1772,7 @@ export class A320Scene {
         const gentleCurve = Math.sin((x - hubPosition.x) * 0.00051 + roadIndex * 0.8) * 6.5;
         points.push(new THREE.Vector2(x, roadZ + gentleCurve));
       }
-      roadLines.push({ points, width: roadIndex % 4 === 0 ? 19 : 8.5 });
+      addRoadSegments(points, roadIndex % 4 === 0 ? 19 : 8.5);
     }
     const roadGeometry = makeRoadRibbonGeometry(roadLines, tileOriginX, tileOriginZ, 0);
     const roadMaterial = new THREE.MeshStandardMaterial({
