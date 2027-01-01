@@ -985,7 +985,7 @@ export class A320Scene {
       for (let wheelIndex = 0; wheelIndex < 2; wheelIndex++) {
         const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.32, 36, 1, false), rubber);
         wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(0, -1.92, wheelIndex === 0 ? -0.55 : 0.55);
+        wheel.position.set(0, -1.93, wheelIndex === 0 ? -0.55 : 0.55);
         wheel.castShadow = true;
         wheel.receiveShadow = true;
         gear.add(wheel);
@@ -1177,11 +1177,11 @@ export class A320Scene {
     }
     this.aircraft.userData["collisionMeshes"] = this.collisionMeshes;
     this.aircraft.userData["groundContactLayout"] = [
-      { role: "nose", x: 0, y: -2.55, z: -12.2, radius: 0.40 },
-      { role: "main-left-forward", x: -5.5, y: -2.37, z: 4.1, radius: 0.52 },
-      { role: "main-left-aft", x: -5.5, y: -2.37, z: 5.2, radius: 0.52 },
-      { role: "main-right-forward", x: 5.5, y: -2.37, z: 4.1, radius: 0.52 },
-      { role: "main-right-aft", x: 5.5, y: -2.37, z: 5.2, radius: 0.52 }
+      { role: "nose", x: 0, y: -2.50, z: -12.2, radius: 0.40 },
+      { role: "main-left-forward", x: -5.5, y: -2.38, z: 4.1, radius: 0.52 },
+      { role: "main-left-aft", x: -5.5, y: -2.38, z: 5.2, radius: 0.52 },
+      { role: "main-right-forward", x: 5.5, y: -2.38, z: 4.1, radius: 0.52 },
+      { role: "main-right-aft", x: 5.5, y: -2.38, z: 5.2, radius: 0.52 }
     ];
   }
 
