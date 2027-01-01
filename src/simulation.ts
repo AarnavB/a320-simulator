@@ -63,6 +63,10 @@ export interface FlightState {
   bodyRollRateDegS: number;
   bodyPitchRateDegS: number;
   bodyYawRateDegS: number;
+  /** Maximum absolute longitudinal tyre slip ratio across contacting wheels. */
+  wheelSlipRatio: number;
+  /** Maximum absolute tyre slip angle across contacting wheels, degrees. */
+  wheelSlipAngleDeg: number;
 }
 
 export interface SimConfig {
@@ -107,7 +111,7 @@ function smoothstep(value: number, min: number, max: number): number {
   return t * t * (3 - 2 * t);
 }
 const GRAVITY_AT_SEA_LEVEL = 1.225;
-const GROUND_CLEARANCE_M = 1.2;
+export const GROUND_CLEARANCE_M = 2.9;
 
 interface BodyVelocity {
   /** Body x: forward. */
@@ -258,12 +262,16 @@ export class A320Simulation {
     sideslipDeg: 0,
     bodyRollRateDegS: 0,
     bodyPitchRateDegS: 0,
-    bodyYawRateDegS: 0
+    bodyYawRateDegS: 0,
+    wheelSlipRatio: 0,
+    wheelSlipAngleDeg: 0
   };
 
   readonly config: SimConfig;
   private readonly bodyVelocity: BodyVelocity = { u: 0, v: 0, w: 0 };
   private readonly bodyRates: BodyRates = { p: 0, q: 0, r: 0 };
+  /** Five free-rolling wheel speeds: nose plus four main-gear wheels. */
+  private readonly wheelAngularSpeeds = [0, 0, 0, 0, 0];
   private accumulatorSeconds = 0;
   private groundElevationM = 0;
 
@@ -308,6 +316,7 @@ export class A320Simulation {
     this.bodyRates.p = 0;
     this.bodyRates.q = 0;
     this.bodyRates.r = 0;
+    this.wheelAngularSpeeds.fill(0);
     this.accumulatorSeconds = 0;
 
     Object.assign(this.state, {
@@ -338,7 +347,9 @@ export class A320Simulation {
       sideslipDeg: 0,
       bodyRollRateDegS: 0,
       bodyPitchRateDegS: 0,
-      bodyYawRateDegS: 0
+      bodyYawRateDegS: 0,
+      wheelSlipRatio: 0,
+      wheelSlipAngleDeg: 0
     });
 
     Object.assign(this.controls, {
@@ -481,14 +492,82 @@ export class A320Simulation {
     const fyAero = sideForceN;
     const fzAero = dragN * Math.sin(alpha) - liftN * Math.cos(alpha);
 
-    // Ground tyre forces are intentionally simple; no runway friction model is claimed.
+    // Five-wheel runway contact model: nose wheel plus four main wheels.
+    // Each contact resolves body velocity at its location (including p/q/r),
+    // nose-wheel steering, longitudinal slip, lateral slip angle, tyre friction
+    // circle, rolling resistance and individual brake torque.
     let fxGround = 0;
+    let fyGround = 0;
     let yawGroundMoment = 0;
+    let maxWheelSlipRatio = 0;
+    let maxWheelSlipAngleDeg = 0;
     if (s.onGround) {
-      if (airspeed > 0.2) fxGround -= this.config.massKg * G * 0.018;
-      fxGround -= c.brakes * this.config.massKg * G * 0.78;
-      yawGroundMoment = c.yaw * 28_000 * clamp(airspeed / 10, 0, 1);
+      const wheelContacts = [
+        { x: 12.2, y: 0, z: 1.45, radius: 0.4, share: 0.12, nose: true },
+        { x: -4.1, y: -5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false },
+        { x: -5.2, y: -5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false },
+        { x: -4.1, y: 5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false },
+        { x: -5.2, y: 5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false }
+      ];
+      const totalNormalLoad = Math.max(0, this.config.massKg * G - liftN * Math.cos(phi));
+      const noseSteering = c.yaw * 0.42 * (1 - smoothstep(airspeed, 12, 35));
+
+      wheelContacts.forEach((wheel, index) => {
+        const pointLongitudinal = velocity.u + rates.q * wheel.z - rates.r * wheel.y;
+        const pointLateral = velocity.v + rates.r * wheel.x - rates.p * wheel.z;
+        const steer = wheel.nose ? noseSteering : 0;
+        const cosSteer = Math.cos(steer);
+        const sinSteer = Math.sin(steer);
+        const wheelLongitudinal = pointLongitudinal * cosSteer + pointLateral * sinSteer;
+        const wheelLateral = -pointLongitudinal * sinSteer + pointLateral * cosSteer;
+        const wheelOmega = this.wheelAngularSpeeds[index];
+        const wheelCircumferentialSpeed = wheelOmega * wheel.radius;
+        const slipSpeed = wheelCircumferentialSpeed - wheelLongitudinal;
+        const slipRatio = slipSpeed / Math.max(2, Math.abs(wheelLongitudinal), Math.abs(wheelCircumferentialSpeed));
+        const slipAngle = Math.atan2(wheelLateral, Math.max(2, Math.abs(wheelLongitudinal)));
+        maxWheelSlipRatio = Math.max(maxWheelSlipRatio, Math.abs(slipRatio));
+        maxWheelSlipAngleDeg = Math.max(maxWheelSlipAngleDeg, Math.abs(slipAngle * DEGREES_PER_RADIAN));
+
+        const normalLoad = totalNormalLoad * wheel.share;
+        const frictionLimit = normalLoad * 0.72;
+        let longitudinalForce = slipSpeed * 18_000;
+        longitudinalForce -= Math.sign(wheelLongitudinal) * normalLoad * 0.012;
+        let lateralForce = -wheelLateral * 18_000;
+
+        // Combined-slip friction circle prevents independent longitudinal and
+        // lateral forces from exceeding the available tyre/runway friction.
+        const combinedForce = Math.hypot(longitudinalForce, lateralForce);
+        if (combinedForce > frictionLimit && combinedForce > 0) {
+          const scale = frictionLimit / combinedForce;
+          longitudinalForce *= scale;
+          lateralForce *= scale;
+        }
+
+        const forceX = longitudinalForce * cosSteer - lateralForce * sinSteer;
+        const forceY = longitudinalForce * sinSteer + lateralForce * cosSteer;
+        fxGround += forceX;
+        fyGround += forceY;
+        yawGroundMoment += wheel.x * forceY - wheel.y * forceX;
+
+        const contactTorque = -longitudinalForce * wheel.radius;
+        const brakeTorque = c.brakes * (wheel.nose ? 5_500 : 9_500);
+        const brakeDirection = Math.abs(wheelOmega) > 0.5
+          ? Math.sign(wheelOmega)
+          : Math.sign(contactTorque);
+        let nextWheelOmega: number;
+        if (c.brakes > 0 && Math.abs(wheelOmega) < 0.5 && Math.abs(contactTorque) <= brakeTorque) {
+          nextWheelOmega = 0;
+        } else {
+          nextWheelOmega = wheelOmega + (
+            contactTorque - brakeTorque * brakeDirection
+          ) / (wheel.nose ? 9 : 22) * dt;
+          if (c.brakes > 0 && wheelOmega * nextWheelOmega < 0) nextWheelOmega = 0;
+        }
+        this.wheelAngularSpeeds[index] = clamp(nextWheelOmega, -220, 220);
+      });
     }
+    s.wheelSlipRatio = maxWheelSlipRatio;
+    s.wheelSlipAngleDeg = maxWheelSlipAngleDeg;
 
     const sinPhi = Math.sin(phi), cosPhi = Math.cos(phi);
     const sinTheta = Math.sin(theta), cosTheta = Math.cos(theta);
@@ -505,7 +584,7 @@ export class A320Simulation {
       rates.q * velocity.w +
       rates.r * velocity.v;
     const vDot =
-      fyAero / this.config.massKg +
+      (fyAero + fyGround) / this.config.massKg +
       gravityBodyY -
       rates.r * velocity.u +
       rates.p * velocity.w;
