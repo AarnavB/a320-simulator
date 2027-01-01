@@ -6,7 +6,8 @@ The application is a static Vite site. The browser owns rendering, input, simula
 
 - `src/main.ts`: application shell, Flight Plan / Airports / Systems drawers, HUD, keyboard/gamepad input, Web Audio and speech-synthesis ATC cues.
 - `src/scene.ts`: Three.js scene, procedural aircraft/cockpit, displays, camera modes, raycast-interactive controls, local terrain mesh/tiles, airport beacons and atmospheric effects.
-- `src/simulation.ts`: fixed-step, rate-limited point-mass flight model with thrust spool, lift/drag, flap/gear/spoiler drag, attitude response, coordinated-turn approximation, basic autopilot, stall/overspeed flags and touchdown/crash gates.
+- `src/simulation.ts`: deterministic 120 Hz local-frame rigid-body model with body-axis translational velocity, angular rates, gravity resolution, provisional aerodynamic forces/moments, engine spool, flap/gear/spoiler effects, basic AP/A-THR assistance, IAS/TAS, stall/overspeed flags and simplified runway contact/touchdown gates.
+- `src/simulation.test.ts`: Vitest regression tests for fixed-step frame-rate independence, engine/thrust behaviour, parking-brake hold, reset behaviour, input clamping and airspeed outputs.
 - `src/airports.ts`: CSV parsing, airport/runway models, searchable worldwide airport directory, fallback airport list, great-circle distance and bearing helpers.
 - `src/style.css`: responsive glass-panel flight-deck interface and control styling.
 
@@ -24,9 +25,13 @@ The renderer builds a local terrain grid and re-streams a 3×3 tile window as th
 
 ## Flight model boundary
 
-The flight model integrates at frame time with a maximum step of 0.05 seconds. It includes approximate density/pressure, thrust spool, aerodynamic lift and drag, attitude-rate response, simple turn kinematics, fuel consumption and basic ground/landing conditions. It is intentionally a controllable, game-oriented model.
+The current branch integrates at a fixed 120 Hz using an accumulator, with a bounded 250 ms maximum frame delta to prevent unbounded catch-up after tab suspension. Aircraft translational velocity is stored in body forward/right/down axes; attitude uses heading/pitch/bank; angular rates and rigid-body coupling are integrated using diagonal inertia approximations. Gravity is transformed from the local NED world frame into body axes. Approximate aerodynamic lift, drag and side force are resolved in body axes, with provisional control-surface moment coefficients. IAS is derived from TAS and the exponential density approximation.
 
-It is **not** a six-degree-of-freedom validated aircraft model, Airbus fly-by-wire control law, engine deck, mass-and-balance model, certified flight computer, FMS, or landing-performance tool. Autopilot and auto-thrust are simplified assistance modes. Do not use the simulation for flight training or real operations.
+Ground handling is a deliberately simplified runway contact constraint with rolling resistance, brakes, a rotation gate and touchdown/crash gates. It is not a wheel-by-wheel landing-gear or runway friction simulation. Engine spool and fuel flow are provisional game parameters. The aerodynamic coefficients, inertia values and performance limits are placeholders for engineering iteration, not values measured from an A320.
+
+It is **not** an Airbus-validated six-degree-of-freedom model, Airbus fly-by-wire control law, certified engine deck, mass-and-balance model, certified flight computer, FMS, navigation/performance database or landing-performance tool. Autopilot and auto-thrust are simplified assistance modes. Do not use the simulation for flight training or real operations.
+
+Regression tests are in `src/simulation.test.ts`. Run them with `npm run test:run`; they cover deterministic stepping across render frame rates, engine/thrust behaviour, parking-brake hold, airport reset, input bounds and airspeed reporting. They do not constitute aerodynamic validation.
 
 ## Cockpit and presentation
 
@@ -43,11 +48,12 @@ Engine audio is synthesized with Web Audio oscillators and filtered noise; ATC c
 ```bash
 npm install
 npm run typecheck
+npm run test:run
 npm run build
 npm run preview
 ```
 
-Vite emits static assets to `dist/`. GitHub Actions runs dependency installation, type checking and the production build on pull requests to `main`. It contains no hosting or deployment action.
+Vite emits static assets to `dist/`. GitHub Actions runs dependency installation, strict type checking, Vitest regression tests and the production build on feature-branch pushes and pull requests to `main`. It contains no hosting or deployment action.
 
 ## Known follow-on engineering work
 
