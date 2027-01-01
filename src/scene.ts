@@ -1213,10 +1213,12 @@ export class A320Scene {
     taxiMaps.map.repeat.set(4, 34);
     taxiMaps.roughness.repeat.set(4, 34);
     taxiMaps.normal.repeat.set(4, 34);
-    const apronMaterial = new THREE.MeshStandardMaterial({
+    const apronMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x9aa3a8, map: apronMaps.map, roughnessMap: apronMaps.roughness,
-      normalMap: apronMaps.normal, normalScale: new THREE.Vector2(0.18, 0.18), roughness: 0.94
+      normalMap: apronMaps.normal, normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.94, metalness: 0.008, clearcoat: 0.025, clearcoatRoughness: 0.72
     });
+    this.wetSurfaces.add(apronMaterial);
     const taxiMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x687985, map: taxiMaps.map, roughnessMap: taxiMaps.roughness,
       normalMap: taxiMaps.normal, normalScale: new THREE.Vector2(0.25, 0.25),
@@ -2066,6 +2068,8 @@ export class A320Scene {
 
   private updateWeatherParticles(dt: number): void {
     const step = Math.max(0, Math.min(dt, 0.1));
+    // Precipitation stays outside the cabin rather than appearing to fall inside the cockpit.
+    this.weatherLayer.visible = this.cameraMode !== "cockpit";
     this.weatherLayer.position.copy(this.camera.position);
     if (this.rainStrength > 0.005) {
       for (let i = 0; i < this.rainSpeeds.length; i++) {
