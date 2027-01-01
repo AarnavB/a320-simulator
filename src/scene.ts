@@ -295,8 +295,37 @@ export class A320Scene {
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
   private readonly motionBlurPass: ShaderPass;
+  private readonly godRayPass: ShaderPass;
   private readonly ssrPass?: SSRPass;
   private readonly highQuality: boolean;
+  private readonly hemisphereLight: THREE.HemisphereLight;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly sunDirection = new THREE.Vector3(-0.88, 0.24, 0.40).normalize();
+  private readonly skyMaterial: THREE.ShaderMaterial;
+  private readonly cloudLayer: THREE.Mesh;
+  private readonly cloudUniforms: {
+    uTime: { value: number };
+    uCoverage: { value: number };
+    uCloudBase: { value: number };
+    uCloudColor: { value: THREE.Color };
+    uSunDirection: { value: THREE.Vector3 };
+    uSteps: { value: number };
+  };
+  private readonly weatherLayer = new THREE.Group();
+  private readonly rainLines: THREE.LineSegments;
+  private readonly rainPositions: Float32Array;
+  private readonly rainSpeeds: Float32Array;
+  private readonly snowPoints: THREE.Points;
+  private readonly snowPositions: Float32Array;
+  private readonly snowSpeeds: Float32Array;
+  private readonly oceanMaterials = new Set<THREE.MeshPhysicalMaterial>();
+  private readonly wetSurfaces = new Set<THREE.MeshPhysicalMaterial>();
+  private readonly nightMaterials: Array<{ material: THREE.MeshStandardMaterial; day: number; night: number }> = [];
+  private elapsedSeconds = 0;
+  private weatherElapsedSeconds = 18;
+  private rainStrength = 0;
+  private snowStrength = 0;
+  private cloudCoverage = 0.22;
   private readonly previousCameraPosition = new THREE.Vector3();
   private readonly previousCameraQuaternion = new THREE.Quaternion();
   private hasPreviousCamera = false;
@@ -346,37 +375,129 @@ export class A320Scene {
     this.renderer.shadowMap.enabled = !lowPowerDevice;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.82;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene.background = new THREE.Color(0x657b9a);
     this.scene.fog = new THREE.Fog(0x657b9a, 7200, 26000);
 
-    const hemi = new THREE.HemisphereLight(0xb7cbe8, 0x252b40, 1.28);
-    this.scene.add(hemi);
-    // Match the low blue-hour sun to the sky's atmospheric-scattering direction.
-    const sunDirection = new THREE.Vector3(-0.88, 0.24, 0.40).normalize();
-    const sun = new THREE.DirectionalLight(0xffc9a8, 2.45);
-    sun.position.copy(sunDirection).multiplyScalar(1100);
-    sun.castShadow = !lowPowerDevice;
-    sun.shadow.mapSize.set(this.highQuality ? 2048 : 1024, this.highQuality ? 2048 : 1024);
-    sun.shadow.camera.left = -500;
-    sun.shadow.camera.right = 500;
-    sun.shadow.camera.top = 500;
-    sun.shadow.camera.bottom = -500;
-    sun.shadow.radius = 4;
-    sun.shadow.bias = -0.00012;
-    this.scene.add(sun);
-    this.scene.add(sun.target);
+    this.hemisphereLight = new THREE.HemisphereLight(0xb7cbe8, 0x252b40, 0.92);
+    this.scene.add(this.hemisphereLight);
+    // The animated day clock continuously updates this light and the physical sky.
+    this.sunLight = new THREE.DirectionalLight(0xffc9a8, 1.72);
+    this.sunLight.position.copy(this.sunDirection).multiplyScalar(1100);
+    this.sunLight.castShadow = !lowPowerDevice;
+    this.sunLight.shadow.mapSize.set(this.highQuality ? 2048 : 1024, this.highQuality ? 2048 : 1024);
+    this.sunLight.shadow.camera.left = -500;
+    this.sunLight.shadow.camera.right = 500;
+    this.sunLight.shadow.camera.top = 500;
+    this.sunLight.shadow.camera.bottom = -500;
+    this.sunLight.shadow.radius = 4;
+    this.sunLight.shadow.bias = -0.00012;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
     const sky = new Sky();
     sky.scale.setScalar(450000);
-    const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
+    this.skyMaterial = sky.material as THREE.ShaderMaterial;
+    const skyUniforms = this.skyMaterial.uniforms;
     skyUniforms["turbidity"].value = 8.2;
     skyUniforms["rayleigh"].value = 2.7;
     skyUniforms["mieCoefficient"].value = 0.006;
     skyUniforms["mieDirectionalG"].value = 0.84;
     skyUniforms["sunPosition"].value.copy(sunDirection);
     this.scene.add(sky);
+
+    // Ray-marched cloud and low-level vapour layer. The adaptive step count is
+    // lower on constrained devices to preserve frame time.
+    this.cloudUniforms = {
+      uTime: { value: 0 },
+      uCoverage: { value: 0.22 },
+      uCloudBase: { value: 1850 },
+      uCloudColor: { value: new THREE.Color(0xb8c7d8) },
+      uSunDirection: { value: this.sunDirection.clone() },
+      uSteps: { value: this.highQuality ? 24 : 11 }
+    };
+    const cloudMaterial = new THREE.ShaderMaterial({
+      uniforms: this.cloudUniforms,
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * viewMatrix * worldPosition;
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform float uTime;
+        uniform float uCoverage;
+        uniform float uCloudBase;
+        uniform vec3 uCloudColor;
+        uniform vec3 uSunDirection;
+        uniform float uSteps;
+        uniform vec3 cameraPosition;
+        varying vec3 vWorldPosition;
+        float hash21(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float valueNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float cloudFbm(vec2 p) {
+          float sum = 0.0;
+          float amplitude = 0.56;
+          for (int i = 0; i < 4; i++) {
+            sum += valueNoise(p) * amplitude;
+            p *= 2.03;
+            amplitude *= 0.5;
+          }
+          return sum;
+        }
+        void main() {
+          vec3 ray = normalize(vWorldPosition - cameraPosition);
+          float alpha = 0.0;
+          vec3 accumulated = vec3(0.0);
+          for (int i = 0; i < 24; i++) {
+            if (float(i) >= uSteps) break;
+            float distanceAlongRay = 900.0 + float(i) * (39000.0 / max(uSteps, 1.0));
+            vec3 p = cameraPosition + ray * distanceAlongRay;
+            float height = p.y - uCloudBase;
+            if (height > -100.0 && height < 2500.0) {
+              vec2 flow = vec2(uTime * 0.00055, -uTime * 0.00019);
+              float n = cloudFbm(p.xz * 0.00019 + flow);
+              float coverageEdge = 1.0 - uCoverage * 0.82;
+              float shape = smoothstep(coverageEdge, 0.86, n);
+              float vertical = smoothstep(-80.0, 380.0, height) *
+                               (1.0 - smoothstep(1850.0, 2450.0, height));
+              float vapour = exp(-pow((height + 1050.0) / 720.0, 2.0)) * 0.10;
+              float density = max(shape * vertical, vapour * uCoverage) * 0.105;
+              float forwardScatter = pow(max(dot(ray, normalize(uSunDirection)), 0.0), 3.0);
+              vec3 lightColour = mix(uCloudColor * 0.62, vec3(1.0, 0.78, 0.60), forwardScatter * 0.62);
+              float stepAlpha = density * (1.0 - alpha);
+              accumulated += lightColour * stepAlpha;
+              alpha += stepAlpha;
+            }
+          }
+          if (alpha < 0.008) discard;
+          gl_FragColor = vec4(accumulated / max(alpha, 0.001), min(alpha * 0.80, 0.66));
+        }
+      `,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      toneMapped: false
+    });
+    this.cloudLayer = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), cloudMaterial);
+    this.cloudLayer.scale.setScalar(449000);
+    this.cloudLayer.renderOrder = 1;
+    this.cloudLayer.frustumCulled = false;
+    this.scene.add(this.cloudLayer);
+
     const environmentScene = new THREE.Scene();
     environmentScene.add(sky.clone());
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -436,7 +557,44 @@ export class A320Scene {
       `
     });
     this.composer.addPass(this.motionBlurPass);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(renderWidth, renderHeight), this.highQuality ? 0.42 : 0.30, 0.62, 0.76);
+    this.godRayPass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
+        uStrength: { value: 0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uSunScreen;
+        uniform float uStrength;
+        varying vec2 vUv;
+        void main() {
+          vec4 base = texture2D(tDiffuse, vUv);
+          vec2 delta = (vUv - uSunScreen) * 0.055;
+          vec2 sampleUv = vUv;
+          float decay = 1.0;
+          float rays = 0.0;
+          for (int i = 0; i < 14; i++) {
+            sampleUv -= delta;
+            vec3 sampleColor = texture2D(tDiffuse, sampleUv).rgb;
+            float luminance = dot(sampleColor, vec3(0.2126, 0.7152, 0.0722));
+            rays += max(luminance - 0.68, 0.0) * decay;
+            decay *= 0.91;
+          }
+          base.rgb += vec3(1.0, 0.63, 0.38) * rays * uStrength * 0.009;
+          gl_FragColor = base;
+        }
+      `
+    });
+    this.composer.addPass(this.godRayPass);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(renderWidth, renderHeight), this.highQuality ? 0.16 : 0.11, 0.34, 0.92);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
     this.smokePositions = new Float32Array(48 * 3);
@@ -448,6 +606,50 @@ export class A320Scene {
     }));
     this.smoke.visible = false;
     this.effectLayer.add(this.smoke);
+
+    // GPU-updated rain streaks and snow flakes are simulated around the active camera.
+    const rainCount = this.highQuality ? 720 : 280;
+    this.rainPositions = new Float32Array(rainCount * 2 * 3);
+    this.rainSpeeds = new Float32Array(rainCount);
+    const rainGeometry = new THREE.BufferGeometry();
+    for (let i = 0; i < rainCount; i++) {
+      const x = (Math.random() - 0.5) * 180;
+      const y = Math.random() * 120 - 30;
+      const z = (Math.random() - 0.5) * 180;
+      const offset = i * 6;
+      this.rainPositions[offset] = x;
+      this.rainPositions[offset + 1] = y;
+      this.rainPositions[offset + 2] = z;
+      this.rainPositions[offset + 3] = x - 0.35;
+      this.rainPositions[offset + 4] = y - 2.8;
+      this.rainPositions[offset + 5] = z - 0.12;
+      this.rainSpeeds[i] = 42 + Math.random() * 36;
+    }
+    rainGeometry.setAttribute("position", new THREE.BufferAttribute(this.rainPositions, 3));
+    this.rainLines = new THREE.LineSegments(rainGeometry, new THREE.LineBasicMaterial({
+      color: 0x9ecfff, transparent: true, opacity: 0.28, depthWrite: false
+    }));
+    this.rainLines.visible = false;
+    this.weatherLayer.add(this.rainLines);
+
+    const snowCount = this.highQuality ? 520 : 180;
+    this.snowPositions = new Float32Array(snowCount * 3);
+    this.snowSpeeds = new Float32Array(snowCount);
+    for (let i = 0; i < snowCount; i++) {
+      this.snowPositions[i * 3] = (Math.random() - 0.5) * 190;
+      this.snowPositions[i * 3 + 1] = Math.random() * 130 - 25;
+      this.snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 190;
+      this.snowSpeeds[i] = 2.4 + Math.random() * 4.8;
+    }
+    const snowGeometry = new THREE.BufferGeometry();
+    snowGeometry.setAttribute("position", new THREE.BufferAttribute(this.snowPositions, 3));
+    this.snowPoints = new THREE.Points(snowGeometry, new THREE.PointsMaterial({
+      color: 0xe2f2ff, size: 1.25, transparent: true, opacity: 0.76,
+      depthWrite: false, sizeAttenuation: true
+    }));
+    this.snowPoints.visible = false;
+    this.weatherLayer.add(this.snowPoints);
+    this.scene.add(this.weatherLayer);
 
     this.camera.position.set(0, 13, 42);
     this.camera.lookAt(0, 4, 0);
