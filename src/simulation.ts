@@ -536,6 +536,15 @@ export class A320Simulation {
         const frictionLimit = normalLoad * 0.72;
         let longitudinalForce = slipSpeed * 18_000;
         longitudinalForce -= Math.sign(wheelLongitudinal) * normalLoad * 0.012;
+        // Static tyre friction holds the aircraft when the parking brake is set
+        // and wheel contact speed is near zero. The force is bounded by each
+        // contact's friction-circle capacity and balances the available net thrust.
+        if (c.brakes >= 0.5 && Math.abs(wheelLongitudinal) < 1.0) {
+          longitudinalForce = -Math.sign(fxAero) * Math.min(
+            Math.abs(fxAero) * wheel.share,
+            frictionLimit
+          );
+        }
         let lateralForce = -wheelLateral * 18_000;
 
         // Combined-slip friction circle prevents independent longitudinal and
