@@ -134,7 +134,7 @@ app.innerHTML = `
   </div>
 
   <div class="bottom-status">
-    <span id="route-status">VOBL → VIDP</span><i></i><span id="flight-clock">00:00:00</span><i></i><span id="world-status">AURELIA WORLD GENERATING</span><i></i><span id="environment-status">SIM 16:36 · DAY / CLEAR</span>
+    <span id="route-status">AURA → LYRA</span><i></i><span id="flight-clock">00:00:00</span><i></i><span id="world-status">AURELIA WORLD GENERATING</span><i></i><span id="environment-status">SIM 16:36 · DAY / CLEAR</span>
     <span class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · Elevation © AWS Terrain Tiles</span>
   </div>
 
@@ -226,8 +226,8 @@ function renderAirportResults(query = ""): void {
   let results = airports.search(query, 140);
   if (searchFilter !== "all") results = results.filter(a => a.type === searchFilter);
   shownAirports = results;
-  text("airport-count", `${airports.airports.length.toLocaleString()} DATABASE`);
-  $("airport-source").textContent = `Source: ${airports.source}. All listed aerodromes are selectable as flight-plan waypoints.`;
+  text("airport-count", `${airports.airports.length.toLocaleString()} AIRPORTS`);
+  $("airport-source").textContent = `World: ${airports.source}. All twelve regional airports are selectable as flight-plan waypoints.`;
   $("airport-results").innerHTML = results.map(a => `
     <div class="airport-row">
       <div class="airport-ident"><span>◎</span><strong>${escapeHtml(a.ident)}</strong><small>${escapeHtml(a.iata || a.type.replace("_airport", "").toUpperCase())}</small></div>
@@ -656,7 +656,7 @@ function boot(): void {
     renderAirportResults(input("airport-search").value);
     routeSummary();
     if (!airports.find(departure.ident)) {
-      departure = airports.find("VOBL") ?? airports.airports[0];
+      departure = airports.find("AURA") ?? airports.airports[0];
       input("dep-input").value = departure.ident;
     }
   }).then(() => {
