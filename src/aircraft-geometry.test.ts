@@ -7,6 +7,7 @@ import {
   A320_WING_STATIONS,
   createControlPanelGeometry,
   createFuselageGeometry,
+  createFuselagePatchGeometry,
   createLiftingSurfaceGeometry,
   createVerticalControlPanelGeometry,
   createVerticalFinGeometry
@@ -69,12 +70,26 @@ describe("parametric A320neo airframe geometry", () => {
   it("leaves a genuine windshield aperture in the fuselage loft", () => {
     const solid = createFuselageGeometry(A320_FUSELAGE_STATIONS, 64);
     const glazed = createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, {
-      zMin: -15.45, zMax: -14.95, angleMin: 0.20, angleMax: 2.94
+      zMin: -15.45, zMax: -14.95, angleMin: 4 * Math.PI / 64, angleMax: 30 * Math.PI / 32
     });
     expectFiniteGeometry(glazed);
     expect(glazed.index!.count).toBeLessThan(solid.index!.count);
     expect(glazed.boundingBox!.min.z).toBeCloseTo(solid.boundingBox!.min.z, 2);
     expect(glazed.boundingBox!.max.z).toBeCloseTo(solid.boundingBox!.max.z, 2);
+  });
+
+  it("builds a curved windshield patch from the same cutout grid", () => {
+    const cutout = {
+      zMin: -15.45,
+      zMax: -14.95,
+      angleMin: 4 * Math.PI / 64,
+      angleMax: 30 * Math.PI / 32
+    };
+    const patch = createFuselagePatchGeometry(A320_FUSELAGE_STATIONS, cutout, 28, 2, 1.002);
+    expectFiniteGeometry(patch);
+    expect(patch.boundingBox!.min.z).toBeCloseTo(cutout.zMin, 5);
+    expect(patch.boundingBox!.max.z).toBeCloseTo(cutout.zMax, 5);
+    expect(patch.getAttribute("position").count).toBe(29 * 3);
   });
 
   it("rejects degenerate component dimensions", () => {
