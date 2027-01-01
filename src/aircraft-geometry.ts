@@ -98,9 +98,38 @@ function addQuad(
 }
 
 function finishGeometry(positions: number[], indices: number[]): THREE.BufferGeometry {
+  // Weld geometrically coincident vertices from adjoining loft cells and
+  // closure faces. This turns each airframe component into a connected
+  // indexed triangle surface rather than a stack of coincident open patches.
+  const weldedPositions: number[] = [];
+  const remap = new Uint32Array(positions.length / 3);
+  const vertexByKey = new Map<string, number>();
+  for (let source = 0; source < positions.length / 3; source++) {
+    const x = positions[source * 3];
+    const y = positions[source * 3 + 1];
+    const z = positions[source * 3 + 2];
+    const key = `${Math.round(x * 100000)},${Math.round(y * 100000)},${Math.round(z * 100000)}`;
+    let target = vertexByKey.get(key);
+    if (target === undefined) {
+      target = weldedPositions.length / 3;
+      vertexByKey.set(key, target);
+      weldedPositions.push(x, y, z);
+    }
+    remap[source] = target;
+  }
+
+  const weldedIndices: number[] = [];
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const a = remap[indices[i]];
+    const b = remap[indices[i + 1]];
+    const c = remap[indices[i + 2]];
+    if (a === b || b === c || c === a) continue;
+    weldedIndices.push(a, b, c);
+  }
+
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(weldedPositions, 3));
+  geometry.setIndex(weldedIndices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
