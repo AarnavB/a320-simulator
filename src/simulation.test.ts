@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   A320Simulation,
   DEFAULT_CONFIG,
-  SIMULATION_FIXED_STEP_SECONDS
+  SIMULATION_FIXED_STEP_SECONDS,
+  GROUND_CLEARANCE_M
 } from "./simulation";
 
 function advanceAtFrameRate(sim: A320Simulation, seconds: number, fps: number): void {
@@ -58,6 +59,25 @@ describe("A320Simulation fixed-step integration", () => {
     expect(sim.state.engineN1).toBeGreaterThan(20);
     expect(sim.state.speedMps).toBeGreaterThan(5);
     expect(sim.state.fuelKg).toBeLessThan(DEFAULT_CONFIG.initialFuelKg);
+  });
+
+  it("spawns the aircraft with its landing gear at runway height", () => {
+    const sim = new A320Simulation({ airportElevationM: 1450 });
+    expect(sim.state.onGround).toBe(true);
+    expect(sim.state.altitudeM - 1450).toBeCloseTo(GROUND_CLEARANCE_M, 8);
+    expect(GROUND_CLEARANCE_M).toBeGreaterThan(2.7);
+  });
+
+  it("models tyre slip and releases the aircraft when wheel brakes are released", () => {
+    const sim = new A320Simulation();
+    sim.controls.engineRunning = true;
+    sim.controls.thrust = 1;
+    sim.controls.brakes = 0;
+    advanceAtFrameRate(sim, 10, 60);
+
+    expect(sim.state.speedMps).toBeGreaterThan(12);
+    expect(Number.isFinite(sim.state.wheelSlipRatio)).toBe(true);
+    expect(Number.isFinite(sim.state.wheelSlipAngleDeg)).toBe(true);
   });
 
   it("holds position with the parking brake applied at idle thrust", () => {
@@ -143,7 +163,7 @@ describe("A320Simulation fixed-step integration", () => {
     advanceAtFrameRate(sim, 2, 60);
     sim.setAirport(200, 95);
 
-    expect(sim.state.altitudeM).toBeCloseTo(200 * 0.3048 + 1.2, 8);
+    expect(sim.state.altitudeM).toBeCloseTo(200 * 0.3048 + GROUND_CLEARANCE_M, 8);
     expect(sim.state.headingDeg).toBe(95);
     expect(sim.state.targetHeadingDeg).toBe(95);
     expect(sim.state.fuelKg).toBe(DEFAULT_CONFIG.initialFuelKg);
