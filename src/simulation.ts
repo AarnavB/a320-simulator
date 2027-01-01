@@ -527,7 +527,12 @@ export class A320Simulation {
 
     const rollMomentCoefficient = -0.13 * beta - 0.52 * pHat + 0.085 * c.roll;
     const rotationBlend = smoothstep(airspeed, 68, 70);
-    const pitchControlAuthority = s.onGround ? rotationBlend : 1;
+    // Simplified alpha protection: progressively soften nose-up sidestick input as
+    // angle of attack approaches the provisional stall boundary. Stall detection
+    // remains active; this is not an Airbus normal-law implementation.
+    const alphaDeg = alpha * DEGREES_PER_RADIAN;
+    const alphaProtection = 1 - 0.9 * smoothstep(alphaDeg, 13, 17);
+    const pitchControlAuthority = (s.onGround ? rotationBlend : 1) * alphaProtection;
     const pitchMomentCoefficient =
       -0.85 * (alpha - alphaZeroLiftRad) -
       7.5 * qHat +
