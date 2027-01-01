@@ -29,6 +29,29 @@ function expectFiniteGeometry(geometry: THREE.BufferGeometry): void {
 }
 
 
+function expectClosedTriangleSurface(geometry: THREE.BufferGeometry): void {
+  const positions = geometry.getAttribute("position");
+  const index = geometry.index;
+  expect(index).not.toBeNull();
+  const key = (vertex: number) => [
+    Math.round(positions.getX(vertex) * 100000),
+    Math.round(positions.getY(vertex) * 100000),
+    Math.round(positions.getZ(vertex) * 100000)
+  ].join(",");
+  const edges = new Map<string, number>();
+  const indices = index!.array;
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const triangle = [Number(indices[i]), Number(indices[i + 1]), Number(indices[i + 2])];
+    for (const [a, b] of [[triangle[0], triangle[1]], [triangle[1], triangle[2]], [triangle[2], triangle[0]]]) {
+      const ka = key(a), kb = key(b);
+      const edge = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      edges.set(edge, (edges.get(edge) ?? 0) + 1);
+    }
+  }
+  const openOrNonManifold = [...edges.values()].filter(count => count !== 2);
+  expect(openOrNonManifold).toEqual([]);
+}
+
 describe("parametric A320neo airframe geometry", () => {
   it("builds a closed, finite fuselage loft at the published A320neo length scale", () => {
     const geometry = createFuselageGeometry(A320_FUSELAGE_STATIONS);
@@ -76,6 +99,23 @@ describe("parametric A320neo airframe geometry", () => {
     expect(glazed.index!.count).toBeLessThan(solid.index!.count);
     expect(glazed.boundingBox!.min.z).toBeCloseTo(solid.boundingBox!.min.z, 2);
     expect(glazed.boundingBox!.max.z).toBeCloseTo(solid.boundingBox!.max.z, 2);
+  });
+
+  it("welds structural lofts and lifting surfaces into closed two-manifold triangle shells", () => {
+    const solids = [
+      createFuselageGeometry(A320_FUSELAGE_STATIONS, 64),
+      createLiftingSurfaceGeometry(A320_WING_STATIONS, -1),
+      createLiftingSurfaceGeometry(A320_WING_STATIONS, 1),
+      createLiftingSurfaceGeometry(A320_TAILPLANE_STATIONS, -1),
+      createLiftingSurfaceGeometry(A320_TAILPLANE_STATIONS, 1),
+      createVerticalFinGeometry(A320_FIN_STATIONS),
+      createControlPanelGeometry(4.8, 1.6, 1.1, 0.09),
+      createVerticalControlPanelGeometry(6.2, 1.35, 0.1, 0.95)
+    ];
+    for (const geometry of solids) {
+      expectFiniteGeometry(geometry);
+      expectClosedTriangleSurface(geometry);
+    }
   });
 
   it("builds a curved windshield patch from the same cutout grid", () => {
