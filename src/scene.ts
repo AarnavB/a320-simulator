@@ -299,7 +299,8 @@ export class A320Scene {
   readonly renderer: THREE.WebGLRenderer;
   private readonly highQuality: boolean;
   private readonly lowPowerDevice: boolean;
-  private readonly visibleTileLimit: number;
+  private visibleTileLimit: number;
+  private readonly baseVisibleTileLimit: number;
   private readonly maxPixelRatio: number;
   private currentPixelRatio = 1;
   private averageFrameMs = 16.7;
@@ -401,8 +402,9 @@ export class A320Scene {
       (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
     this.lowPowerDevice = lowPowerDevice;
     this.highQuality = !lowPowerDevice && navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
-    this.visibleTileLimit = this.highQuality ? 72 : 42;
-    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, this.highQuality ? 1.1 : 0.9);
+    this.baseVisibleTileLimit = this.highQuality ? 48 : 30;
+    this.visibleTileLimit = this.baseVisibleTileLimit;
+    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, this.highQuality ? 1.0 : 0.85);
     this.currentPixelRatio = Math.min(this.maxPixelRatio, 1.0);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -2679,8 +2681,16 @@ export class A320Scene {
     this.lastQualityUpdateMs = now;
 
     let nextRatio = this.currentPixelRatio;
-    if (this.averageFrameMs > 22) nextRatio = Math.max(0.76, this.currentPixelRatio - 0.08);
-    else if (this.averageFrameMs < 14.5) nextRatio = Math.min(this.maxPixelRatio, this.currentPixelRatio + 0.03);
+    if (this.averageFrameMs > 21.5) {
+      nextRatio = Math.max(0.72, this.currentPixelRatio - 0.08);
+      this.visibleTileLimit = Math.max(22, this.visibleTileLimit - 4);
+      this.cloudUniforms.uSteps.value = Math.max(5, this.cloudUniforms.uSteps.value - 1);
+    } else if (this.averageFrameMs < 14.5) {
+      nextRatio = Math.min(this.maxPixelRatio, this.currentPixelRatio + 0.03);
+      this.visibleTileLimit = Math.min(this.baseVisibleTileLimit, this.visibleTileLimit + 2);
+      const preferredCloudSteps = this.highQuality ? 12 : 8;
+      this.cloudUniforms.uSteps.value = Math.min(preferredCloudSteps, this.cloudUniforms.uSteps.value + 1);
+    }
     if (Math.abs(nextRatio - this.currentPixelRatio) >= 0.02) {
       this.currentPixelRatio = nextRatio;
       this.renderer.setPixelRatio(nextRatio);
