@@ -46,14 +46,16 @@ Engine audio is synthesized with Web Audio oscillators and filtered noise; ATC c
 ## Build and CI
 
 ```bash
+npm install --global npm@11.19.1
 npm install
+npm audit --audit-level=moderate
 npm run typecheck
 npm run test:run
 npm run build
 npm run preview
 ```
 
-Vite emits static assets to `dist/`. GitHub Actions runs dependency installation, strict type checking, Vitest regression tests and the production build on feature-branch pushes and pull requests to `main`. It contains no hosting or deployment action.
+Vite emits static assets to `dist/`. GitHub Actions installs pinned npm 11.19.1, runs a dependency audit, strict type checking, Vitest regression tests and the production build on feature-branch pushes and pull requests to `main`. It contains no hosting or deployment action.
 
 ## Known follow-on engineering work
 
