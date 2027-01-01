@@ -143,6 +143,7 @@ button { color: inherit; }
 .control-buttons em { color: var(--cyan); font-style: normal; }
 .bottom-status { position: absolute; bottom: 10px; left: 24px; right: 24px; z-index: 2; display: flex; align-items: center; gap: 10px; color: #91a7b4; font: 8px "DM Mono", monospace; letter-spacing: .3px; }
 .bottom-status i { width: 3px; height: 3px; background: #4e7285; border-radius: 50%; }
+#environment-status { color: #a9c8d9; letter-spacing: .45px; }
 /* Immersive flight-deck camera: keep the outside view clear of desktop HUD cards. */
 body.camera-cockpit .hud-left,
 body.camera-cockpit .hud-right,
