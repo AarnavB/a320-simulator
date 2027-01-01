@@ -66,6 +66,17 @@ describe("parametric A320neo airframe geometry", () => {
     expect(rudder.boundingBox!.max.y).toBeCloseTo(6.2, 2);
   });
 
+  it("leaves a genuine windshield aperture in the fuselage loft", () => {
+    const solid = createFuselageGeometry(A320_FUSELAGE_STATIONS, 64);
+    const glazed = createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, {
+      zMin: -15.45, zMax: -14.95, angleMin: 0.20, angleMax: 2.94
+    });
+    expectFiniteGeometry(glazed);
+    expect(glazed.index!.count).toBeLessThan(solid.index!.count);
+    expect(glazed.boundingBox!.min.z).toBeCloseTo(solid.boundingBox!.min.z, 2);
+    expect(glazed.boundingBox!.max.z).toBeCloseTo(solid.boundingBox!.max.z, 2);
+  });
+
   it("rejects degenerate component dimensions", () => {
     expect(() => createControlPanelGeometry(0, 1)).toThrow(RangeError);
     expect(() => createVerticalControlPanelGeometry(1, 0)).toThrow(RangeError);
