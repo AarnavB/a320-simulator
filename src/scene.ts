@@ -680,7 +680,7 @@ export class A320Scene {
 
     // Terminal concourse: a long glazed landside building with roof plant and gate piers.
     const terminal = new THREE.Group();
-    terminal.position.set(390, 0, -490);
+    terminal.position.set(330, 0, -410);
     const terminalBody = new THREE.Mesh(new THREE.BoxGeometry(190, 19, 56), facade);
     terminalBody.position.y = 9.5;
     terminalBody.castShadow = true;
@@ -709,7 +709,7 @@ export class A320Scene {
 
     // Control tower with a visible glazed cab and antenna mast.
     const tower = new THREE.Group();
-    tower.position.set(215, 0, -230);
+    tower.position.set(160, 0, -180);
     const towerBase = new THREE.Mesh(new THREE.BoxGeometry(28, 11, 25), facade);
     towerBase.position.y = 5.5;
     towerBase.castShadow = true;
@@ -731,8 +731,8 @@ export class A320Scene {
 
     // Two maintenance hangars, a cargo shed and a fire/rescue station.
     const hangarPositions = [
-      { x: 465, z: -135, w: 92, d: 74, h: 23 },
-      { x: 500, z: 65, w: 105, d: 84, h: 26 },
+      { x: 340, z: -105, w: 92, d: 74, h: 23 },
+      { x: 420, z: 100, w: 105, d: 84, h: 26 },
       { x: -355, z: -410, w: 82, d: 66, h: 19 }
     ];
     for (const spec of hangarPositions) {
@@ -777,7 +777,7 @@ export class A320Scene {
     // A few static service vehicles make the apron read as a functioning airport.
     for (let i = 0; i < 5; i++) {
       const vehicle = new THREE.Group();
-      vehicle.position.set(250 + i * 37, 0, -300 - (i % 2) * 48);
+      vehicle.position.set(230 + i * 30, 0, -250 - (i % 2) * 48);
       const body = new THREE.Mesh(new THREE.BoxGeometry(12, 3.6, 5.2), i % 2 ? safety : concrete);
       body.position.y = 2.1;
       body.castShadow = true;
@@ -809,7 +809,7 @@ export class A320Scene {
 
     for (let attempt = 0; attempt < count * 3 && placed < count; attempt++) {
       const angle = random() * Math.PI * 2;
-      const radius = 900 + random() * 2700;
+      const radius = 380 + random() * 1800;
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
       const insideRunwayCorridor = Math.abs(x) < 240 && z > -1550 && z < 500;
@@ -889,7 +889,6 @@ export class A320Scene {
     this.origin = airport;
     this.runwayHeadingDeg = Number.isFinite(runwayHeadingDeg) ? runwayHeadingDeg : 0;
 
-    for (const group of this.tileGroups.values()) disposeObjectTree(group);
     this.tileGroups.clear();
     this.tileLoads.clear();
     this.disposeGroupContents(this.terrainLayer);
