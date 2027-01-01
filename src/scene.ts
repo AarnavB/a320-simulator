@@ -161,6 +161,7 @@ export class A320Scene {
   private readonly clickable: THREE.Object3D[] = [];
   private readonly screenCanvases: Array<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; kind: string }> = [];
   private readonly engineGlow: THREE.Mesh[] = [];
+  private readonly wheelMeshes: THREE.Mesh[] = [];
   private readonly smoke: THREE.Points;
   private smokePositions: Float32Array;
   private actionHandler?: ActionHandler;
@@ -384,6 +385,7 @@ export class A320Scene {
         wheel.rotation.z = Math.PI / 2;
         wheel.position.set(side * 0.34, -1.95, (i - 0.5) * 1.1);
         mainGear.add(wheel);
+        this.wheelMeshes.push(wheel);
       }
       this.aircraft.add(mainGear);
     }
@@ -396,6 +398,7 @@ export class A320Scene {
     noseWheel.rotation.z = Math.PI / 2;
     noseWheel.position.y = -2.1;
     noseGear.add(noseWheel);
+    this.wheelMeshes.push(noseWheel);
     this.aircraft.add(noseGear);
 
     // Flight-deck windshield panes with narrow structural mullions. The previous
@@ -1142,6 +1145,14 @@ export class A320Scene {
     this.aircraft.rotation.y = -THREE.MathUtils.degToRad(state.headingDeg);
     this.aircraft.rotation.x = THREE.MathUtils.degToRad(state.pitchDeg);
     this.aircraft.rotation.z = -THREE.MathUtils.degToRad(state.bankDeg);
+
+    // Spin visible gear wheels from the same per-wheel contact solution used by
+    // the ground model. This is a visual average; individual wheel speeds remain
+    // independently integrated in the simulation.
+    if (Number.isFinite(state.wheelRotationRateRadS)) {
+      const wheelDelta = THREE.MathUtils.clamp(state.wheelRotationRateRadS * _dt, -2.5, 2.5);
+      for (const wheel of this.wheelMeshes) wheel.rotation.x += wheelDelta;
+    }
 
     const throttleGlow = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
     this.engineGlow.forEach(mesh => {
