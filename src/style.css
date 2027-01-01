@@ -646,3 +646,17 @@ body.camera-cockpit .quickbar:focus-within {
   border-color: rgba(190, 225, 240, .17);
   box-shadow: 0 20px 58px rgba(1, 8, 14, .34), 0 2px 12px rgba(1, 8, 14, .2);
 }
+
+/* Performance guardrails for translucent overlays. A smaller blur radius and
+   isolated animated surfaces reduce the compositor work during camera motion. */
+.glass {
+  backdrop-filter: blur(12px) saturate(125%);
+  -webkit-backdrop-filter: blur(12px) saturate(125%);
+}
+.drawer, .quickbar, .top-actions { contain: layout paint; }
+.drawer { will-change: transform; }
+.quickbar { will-change: transform; }
+button, input, select { touch-action: manipulation; }
+@media (prefers-reduced-transparency: reduce) {
+  .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(8, 20, 31, .94); }
+}
