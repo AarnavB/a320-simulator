@@ -81,7 +81,7 @@ describe("A320Simulation fixed-step integration", () => {
     sim.controls.flaps = 1;
     sim.controls.gearDown = true;
 
-    advanceAtFrameRate(sim, 60, 60);
+    advanceAtFrameRate(sim, 45, 60);
 
     expect(
       sim.state.crash,
