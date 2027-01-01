@@ -78,18 +78,29 @@ No Vercel project, deployment, domain, environment variable, hook, or deployment
    - Environment variables: none required for the current prototype
 4. Deploy from the Vercel dashboard when you are ready.
 
-Equivalent manual CLI flow after you have installed and authenticated the Vercel CLI yourself:
+Equivalent CLI flow after installing the Vercel CLI and creating/linking the project yourself:
 
 ```bash
 npm install
 npm run build
-npx vercel
-# Review the preview deployment and project settings in your own Vercel account.
-# Production deployment is a separate, deliberate action:
-npx vercel --prod
+npx vercel login
+npx vercel link
 ```
 
-Do not run the production command until you have reviewed and accepted the preview and deployment settings.
+**Important first-deployment behaviour:** Vercel sends the first deployment of a new project to **Production**, even when you omit `--prod`. Do not run the first deploy until you have reviewed the project settings and are intentionally ready for an initial production deployment.
+
+```bash
+# Only when ready for the first deployment of a new Vercel project:
+npx vercel deploy
+
+# After that project already has a production deployment, a normal deploy is a Preview:
+npx vercel deploy
+
+# Promote a reviewed release to Production deliberately:
+npx vercel deploy --prod
+```
+
+You can also connect the GitHub repository in the Vercel dashboard. Once the project has an initial production deployment, pushes/PRs from non-production branches normally create Preview deployments, while the configured production branch updates Production.
 
 ## Development status and validation
 
