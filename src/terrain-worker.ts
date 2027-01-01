@@ -18,18 +18,18 @@ workerScope.addEventListener("message", event => {
     const response: TerrainWorkerResponse = {
       jobId: request.jobId,
       ok: true,
-      positions: data.positions.buffer,
-      colors: data.colors.buffer,
-      indices: data.indices.buffer,
-      waterPositions: data.waterPositions.buffer,
-      waterIndices: data.waterIndices.buffer
+      positions: data.positions.buffer as ArrayBuffer,
+      colors: data.colors.buffer as ArrayBuffer,
+      indices: data.indices.buffer as ArrayBuffer,
+      waterPositions: data.waterPositions.buffer as ArrayBuffer,
+      waterIndices: data.waterIndices.buffer as ArrayBuffer
     };
     workerScope.postMessage(response, [
-      data.positions.buffer,
-      data.colors.buffer,
-      data.indices.buffer,
-      data.waterPositions.buffer,
-      data.waterIndices.buffer
+      data.positions.buffer as ArrayBuffer,
+      data.colors.buffer as ArrayBuffer,
+      data.indices.buffer as ArrayBuffer,
+      data.waterPositions.buffer as ArrayBuffer,
+      data.waterIndices.buffer as ArrayBuffer
     ]);
   } catch (error) {
     workerScope.postMessage({
