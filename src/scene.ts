@@ -205,6 +205,45 @@ function makeWorldWaterGeometry(
   return water;
 }
 
+function makeRoadRibbonGeometry(
+  lines: Array<{ points: THREE.Vector2[]; width: number }>,
+  originX: number,
+  originZ: number,
+  verticalOffset: number
+): THREE.BufferGeometry | null {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (const line of lines) {
+    if (line.points.length < 2) continue;
+    const base = positions.length / 3;
+    for (let i = 0; i < line.points.length; i++) {
+      const previous = line.points[Math.max(0, i - 1)];
+      const next = line.points[Math.min(line.points.length - 1, i + 1)];
+      const tangent = new THREE.Vector2(next.x - previous.x, next.y - previous.y).normalize();
+      const perpendicular = new THREE.Vector2(-tangent.y, tangent.x);
+      const point = line.points[i];
+      for (const side of [-1, 1]) {
+        const x = point.x + perpendicular.x * line.width * 0.5 * side;
+        const z = point.y + perpendicular.y * line.width * 0.5 * side;
+        positions.push(x - originX, worldTerrainElevation(x, z) - verticalOffset + 0.35, z - originZ);
+      }
+      if (i > 0) {
+        const a = base + (i - 1) * 2;
+        const b = a + 1;
+        const c = base + i * 2;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  if (indices.length < 3) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function makeOceanMaterial(): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: 0x174b62, metalness: 0.18, roughness: 0.16,
