@@ -384,6 +384,9 @@ export class A320Scene {
   private readonly terrainFrustum = new THREE.Frustum();
   private readonly terrainProjection = new THREE.Matrix4();
   private readonly tileGroups = new Map<string, THREE.Group>();
+  private worldAirports: Airport[] = [...WORLD_AIRPORTS];
+  private activeAirportIdent = "";
+  private readonly highwayTileLines = new Map<string, Array<{ points: THREE.Vector2[]; width: number }>>();
   private readonly trafficRecords: Array<{
     mesh: THREE.InstancedMesh;
     vehicles: Array<{ axis: "x" | "z"; x: number; z: number; lane: number; speed: number; direction: number; min: number; max: number }>;
@@ -1411,45 +1414,64 @@ export class A320Scene {
 
   }
 
-  private buildRegionalAirports(airports: Airport[], active: Airport): void {
-    const runwayLightMaterial = new THREE.MeshStandardMaterial({
-      color: 0xa8dcff, emissive: 0x71bfff, emissiveIntensity: 0.18,
-      roughness: 0.24, metalness: 0.12, toneMapped: false
-    });
-    this.nightMaterials.push({ material: runwayLightMaterial, day: 0.02, night: 1.8 });
+  private buildRegionalAirportsForTile(group: THREE.Group, tileX: number, tileZ: number): void {
+    const tileOriginX = tileX * WORLD_TILE_METERS;
+    const tileOriginZ = tileZ * WORLD_TILE_METERS;
+    const runwayLightMaterial = sharedMaterial("regional-runway-lights", () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xa8dcff, emissive: 0x71bfff, emissiveIntensity: 0.18,
+        roughness: 0.24, metalness: 0.12, toneMapped: false
+      })
+    );
+    this.trackNightMaterial(runwayLightMaterial as THREE.MeshStandardMaterial, 0.02, 1.8);
 
-    for (const airport of airports) {
-      if (airport.ident === active.ident) continue;
+    const asphalt = sharedMaterial("regional-runway-asphalt", () =>
+      new THREE.MeshPhysicalMaterial({ color: 0x343e46, roughness: 0.92, metalness: 0.015, clearcoat: 0.08 })
+    );
+    const markings = sharedMaterial("regional-runway-markings", () =>
+      new THREE.MeshBasicMaterial({ color: 0xe6e9e6 })
+    );
+    const edgeGeometry = sharedGeometry("regional-runway-edge", () => new THREE.BoxGeometry(0.9, 0.035, 1380));
+    const dashGeometry = sharedGeometry("regional-runway-dash", () => new THREE.BoxGeometry(1.1, 0.03, 22));
+    const apronMaterial = sharedMaterial("regional-airport-apron", () =>
+      new THREE.MeshStandardMaterial({ color: 0x777f83, roughness: 0.94 })
+    );
+    const apronGeometry = sharedGeometry("regional-airport-apron-geometry", () => new THREE.PlaneGeometry(260, 190));
+    const terminalMaterial = sharedMaterial("regional-airport-terminal", () =>
+      new THREE.MeshStandardMaterial({ color: 0x9aa9b0, metalness: 0.12, roughness: 0.72 })
+    );
+    const terminalGeometry = sharedGeometry("regional-airport-terminal-geometry", () => new THREE.BoxGeometry(125, 12, 30));
+    const hangarGeometry = sharedGeometry("regional-airport-hangar-geometry", () => new THREE.BoxGeometry(58, 17, 46));
+    const lightGeometry = sharedGeometry("regional-airport-runway-light-geometry", () => new THREE.SphereGeometry(0.32, 8, 6));
+    const runwayGeometry = sharedGeometry("regional-runway-geometry", () => new THREE.PlaneGeometry(54, 1420));
+
+    for (const airport of this.worldAirports) {
+      if (airport.ident === this.activeAirportIdent) continue;
       const world = worldPositionForAirport(airport);
-      const localX = world.x - this.worldOriginX;
-      const localZ = world.z - this.worldOriginZ;
-      const localY = airport.elevationFt * 0.3048 - this.worldOriginElevationM;
+      if (Math.floor(world.x / WORLD_TILE_METERS) !== tileX ||
+          Math.floor(world.z / WORLD_TILE_METERS) !== tileZ) continue;
+
+      const elevationM = airport.elevationFt * 0.3048;
       const runwayInfo = WORLD_RUNWAYS.find(runway => runway.airportIdent === airport.ident);
       const heading = runwayInfo?.leHeading ?? 0;
       const airportGroup = new THREE.Group();
       airportGroup.name = `Airport ${airport.ident}`;
-      airportGroup.position.set(localX, localY, localZ);
+      airportGroup.position.set(world.x - tileOriginX, elevationM, world.z - tileOriginZ);
       airportGroup.rotation.y = -THREE.MathUtils.degToRad(heading);
 
-      const asphalt = new THREE.MeshPhysicalMaterial({
-        color: 0x343e46, roughness: 0.92, metalness: 0.015, clearcoat: 0.08
-      });
-      const runway = new THREE.Mesh(new THREE.PlaneGeometry(54, 1420), asphalt);
+      const runway = new THREE.Mesh(runwayGeometry, asphalt);
       runway.rotation.x = -Math.PI / 2;
       runway.position.set(0, 0.11, -360);
       runway.receiveShadow = true;
       airportGroup.add(runway);
 
-      const markings = new THREE.MeshBasicMaterial({ color: 0xe6e9e6 });
-      const edgeGeometry = new THREE.BoxGeometry(0.9, 0.035, 1380);
       for (const side of [-1, 1]) {
         const edge = new THREE.Mesh(edgeGeometry, markings);
         edge.position.set(side * 24, 0.17, -360);
         airportGroup.add(edge);
       }
-      const dash = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(1.1, 0.03, 22), markings, 22
-      );
+
+      const dash = new THREE.InstancedMesh(dashGeometry, markings, 22);
       const dummy = new THREE.Object3D();
       for (let i = 0; i < 22; i++) {
         dummy.position.set(0, 0.17, -1010 + i * 60);
@@ -1459,29 +1481,19 @@ export class A320Scene {
       dash.instanceMatrix.needsUpdate = true;
       airportGroup.add(dash);
 
-      const apronMaterial = new THREE.MeshStandardMaterial({ color: 0x777f83, roughness: 0.94 });
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(260, 190), apronMaterial);
+      const apron = new THREE.Mesh(apronGeometry, apronMaterial);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(175, 0.04, -350);
-      apron.receiveShadow = true;
       airportGroup.add(apron);
 
-      const terminalMaterial = new THREE.MeshStandardMaterial({
-        color: 0x9aa9b0, metalness: 0.12, roughness: 0.72
-      });
-      const terminal = new THREE.Mesh(new THREE.BoxGeometry(125, 12, 30), terminalMaterial);
+      const terminal = new THREE.Mesh(terminalGeometry, terminalMaterial);
       terminal.position.set(250, 6, -320);
-      terminal.castShadow = true;
-      terminal.receiveShadow = true;
       airportGroup.add(terminal);
-      const hangar = new THREE.Mesh(new THREE.BoxGeometry(58, 17, 46), terminalMaterial);
+      const hangar = new THREE.Mesh(hangarGeometry, terminalMaterial);
       hangar.position.set(158, 8.5, -170);
-      hangar.castShadow = true;
       airportGroup.add(hangar);
 
-      const lights = new THREE.InstancedMesh(
-        new THREE.SphereGeometry(0.32, 8, 6), runwayLightMaterial, 28
-      );
+      const lights = new THREE.InstancedMesh(lightGeometry, runwayLightMaterial, 28);
       let index = 0;
       for (const side of [-1, 1]) {
         for (let z = -1040; z <= 340; z += 110) {
@@ -1492,8 +1504,9 @@ export class A320Scene {
       }
       lights.count = index;
       lights.instanceMatrix.needsUpdate = true;
+      lights.castShadow = false;
       airportGroup.add(lights);
-      this.airportLayer.add(airportGroup);
+      group.add(airportGroup);
     }
   }
 
@@ -1566,18 +1579,29 @@ export class A320Scene {
       bucketSegment(points, 22);
     }
 
+    this.highwayTileLines.clear();
+    for (const [key, bucket] of tileLines) this.highwayTileLines.set(key, bucket.lines);
+  }
+
+  private addWorldTileHighways(group: THREE.Group, tileX: number, tileZ: number): void {
+    const key = `${tileX}:${tileZ}`;
+    const lines = this.highwayTileLines.get(key);
+    if (!lines?.length) return;
+    const geometry = makeRoadRibbonGeometry(
+      lines,
+      tileX * WORLD_TILE_METERS,
+      tileZ * WORLD_TILE_METERS,
+      this.worldOriginElevationM
+    );
+    if (!geometry) return;
     const material = sharedMaterial("world-highway-material", () =>
       new THREE.MeshStandardMaterial({ color: 0x252f36, roughness: 0.96, metalness: 0.01, side: THREE.DoubleSide })
     );
-    for (const [key, bucket] of tileLines) {
-      const geometry = makeRoadRibbonGeometry(bucket.lines, this.worldOriginX, this.worldOriginZ, this.worldOriginElevationM);
-      if (!geometry) continue;
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = `Intercity highway tile ${key}`;
-      mesh.receiveShadow = false;
-      mesh.castShadow = false;
-      this.airportLayer.add(mesh);
-    }
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `Intercity highway tile ${key}`;
+    mesh.receiveShadow = false;
+    mesh.castShadow = false;
+    group.add(mesh);
   }
 
   private makeTileRandom(tileX: number, tileZ: number, salt: number): () => number {
@@ -2043,10 +2067,10 @@ export class A320Scene {
 
     this.buildRunway();
     this.buildAirportEnvironment();
-    const worldAirports = nearbyAirports.length ? nearbyAirports : WORLD_AIRPORTS;
-    this.buildRegionalAirports(worldAirports, airport);
-    this.buildIntercityRoads(worldAirports);
-    this.addAirportMarkers(worldAirports, airport);
+    this.worldAirports = nearbyAirports.length ? [...nearbyAirports] : [...WORLD_AIRPORTS];
+    this.activeAirportIdent = airport.ident;
+    this.highwayTileLines.clear();
+    this.buildIntercityRoads(this.worldAirports);
     this.lastTerrainStreamMs = 0;
     this.streamVisibleTerrain(true);
   }
@@ -2127,6 +2151,11 @@ export class A320Scene {
       }
     }
 
+    // Regional airports, markers and highway segments are materialised only
+    // when their owning terrain cell is visible, then released with that cell.
+    this.buildRegionalAirportsForTile(group, tileX, tileZ);
+    this.addAirportMarkersForTile(group, tileX, tileZ);
+    this.addWorldTileHighways(group, tileX, tileZ);
     this.buildWorldTileInfrastructure(group, tileX, tileZ, nearestAirport, segments);
     if (segments >= 12) this.buildWorldTileVegetation(group, tileX, tileZ, nearestDistance, segments);
     this.terrainLayer.add(group);
@@ -2385,16 +2414,18 @@ export class A320Scene {
     return group;
   }
 
-  private addAirportMarkers(airports: Airport[], origin: Airport): void {
-    for (const airport of airports) {
-      if (airport.ident === origin.ident) continue;
+  private addAirportMarkersForTile(group: THREE.Group, tileX: number, tileZ: number): void {
+    const tileOriginX = tileX * WORLD_TILE_METERS;
+    const tileOriginZ = tileZ * WORLD_TILE_METERS;
+    for (const airport of this.worldAirports) {
+      if (airport.ident === this.activeAirportIdent) continue;
       const world = worldPositionForAirport(airport);
-      const localX = world.x - this.worldOriginX;
-      const localZ = world.z - this.worldOriginZ;
-      const marker = this.makeAirportLabel(airport, localX, localZ);
-      marker.position.y = airport.elevationFt * 0.3048 - this.worldOriginElevationM + 5;
+      if (Math.floor(world.x / WORLD_TILE_METERS) !== tileX ||
+          Math.floor(world.z / WORLD_TILE_METERS) !== tileZ) continue;
+      const marker = this.makeAirportLabel(airport, world.x - tileOriginX, world.z - tileOriginZ);
+      marker.position.y = airport.elevationFt * 0.3048 + 5;
       marker.scale.setScalar(0.9);
-      this.airportLayer.add(marker);
+      group.add(marker);
     }
   }
 
