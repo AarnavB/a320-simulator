@@ -2087,192 +2087,193 @@ export class A320Scene {
   async setOrigin(airport: Airport, nearbyAirports: Airport[] = [], runwayHeadingDeg = 0): Promise<void> {
     this.origin = airport;
     this.runwayHeadingDeg = Number.isFinite(runwayHeadingDeg) ? runwayHeadingDeg : 0;
+    const worldOrigin = worldPositionForAirport(airport);
+    this.worldOriginX = worldOrigin.x;
+    this.worldOriginZ = worldOrigin.z;
+    this.worldOriginElevationM = airport.elevationFt * 0.3048;
 
     this.tileGroups.clear();
-    this.tileLoads.clear();
+    this.trafficRecords.length = 0;
     this.oceanMaterials.clear();
     this.wetSurfaces.clear();
     this.nightMaterials.length = 0;
     this.nightLights.length = 0;
     this.disposeGroupContents(this.terrainLayer);
     this.disposeGroupContents(this.airportLayer);
+    this.airportLayer.position.set(this.worldOriginX, 0, this.worldOriginZ);
 
     this.buildRunway();
     this.buildAirportEnvironment();
-    this.airportLayer.add(this.makeAirportLabel(airport, 0, 0));
-
-    const center = mercatorTile(airport.latitude, airport.longitude, TILE_ZOOM);
-    this.worldTileCenter = center;
-    this.streamedTileX = center.x;
-    this.streamedTileY = center.y;
-    const cosLat = Math.max(0.08, Math.cos(airport.latitude * Math.PI / 180));
-    this.tileWidthM = WORLD_METERS * cosLat / (2 ** TILE_ZOOM);
-
-    const jobs = this.streamTileWindow(center.x, center.y);
-    this.addAirportMarkers(nearbyAirports, airport);
-    await Promise.allSettled(jobs);
+    const worldAirports = nearbyAirports.length ? nearbyAirports : WORLD_AIRPORTS;
+    this.buildRegionalAirports(worldAirports, airport);
+    this.buildIntercityRoads(worldAirports);
+    this.addAirportMarkers(worldAirports, airport);
+    this.lastTerrainStreamMs = 0;
+    this.streamVisibleTerrain(true);
   }
 
-  private streamTileWindow(centerX: number, centerY: number): Promise<void>[] {
-    if (!this.origin || !this.worldTileCenter) return [];
-    const desired = new Set<string>();
-    const totalTiles = 2 ** TILE_ZOOM;
-    const jobs: Promise<void>[] = [];
+  private createWorldTile(tileX: number, tileZ: number): THREE.Group {
+    const tileOriginX = tileX * WORLD_TILE_METERS;
+    const tileOriginZ = tileZ * WORLD_TILE_METERS;
+    const group = new THREE.Group();
+    group.name = `aurelia-world-tile-${tileX}-${tileZ}`;
+    group.position.set(tileOriginX, -this.worldOriginElevationM, tileOriginZ);
 
-    for (let dx = -TILE_WINDOW_RADIUS; dx <= TILE_WINDOW_RADIUS; dx++) {
-      for (let dy = -TILE_WINDOW_RADIUS; dy <= TILE_WINDOW_RADIUS; dy++) {
-        const tileX = ((centerX + dx) % totalTiles + totalTiles) % totalTiles;
-        const tileY = THREE.MathUtils.clamp(centerY + dy, 0, totalTiles - 1);
-        const key = `${tileX}/${tileY}`;
-        desired.add(key);
-        if (this.tileGroups.has(key)) continue;
+    const geometry = makeProceduralTerrainGeometry(WORLD_TILE_METERS, tileOriginX, tileOriginZ);
+    const terrainMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.97, metalness: 0,
+      side: THREE.DoubleSide
+    });
+    const terrain = new THREE.Mesh(geometry, terrainMaterial);
+    terrain.name = "Procedural ridged terrain";
+    terrain.receiveShadow = true;
+    terrain.castShadow = false;
+    group.add(terrain);
 
-        const tileMeters = this.tileWidthM;
-        const east = ((tileX + 0.5) - this.worldTileCenter.fx) * tileMeters;
-        const south = ((tileY + 0.5) - this.worldTileCenter.fy) * tileMeters;
-        const airportElevationM = (this.origin.elevationFt || 0) * 0.3048;
-        const group = new THREE.Group();
-        group.name = `terrain-${key}`;
-        group.position.set(east, -airportElevationM, south);
+    const waterGeometry = makeWorldWaterGeometry(geometry, tileOriginX, tileOriginZ);
+    if (waterGeometry) {
+      const waterMaterial = makeOceanMaterial();
+      this.oceanMaterials.add(waterMaterial);
+      const water = new THREE.Mesh(waterGeometry, waterMaterial);
+      water.name = "Aurelia sea, lakes and river";
+      water.frustumCulled = true;
+      water.receiveShadow = true;
+      water.renderOrder = 2;
+      group.add(water);
+    }
 
-        const geometry = makeProceduralTerrainGeometry(tileMeters, east, south, airportElevationM);
-        const terrainMaps = makePbrSurfaceMaps(tileX * 31 + tileY * 17);
-        terrainMaps.map.repeat.set(5, 5);
-        terrainMaps.roughness.repeat.set(7, 7);
-        terrainMaps.normal.repeat.set(7, 7);
-        const material = new THREE.MeshStandardMaterial({
-          map: terrainMaps.map,
-          roughnessMap: terrainMaps.roughness,
-          normalMap: terrainMaps.normal,
-          normalScale: new THREE.Vector2(0.14, 0.14),
-          vertexColors: true,
-          roughness: 0.98,
-          metalness: 0,
-          side: THREE.DoubleSide
-        });
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.receiveShadow = true;
-        mesh.castShadow = false;
-        group.add(mesh);
-        this.terrainLayer.add(group);
-        this.tileGroups.set(key, group);
-
-        const load = this.loadTerrainTile(tileX, tileY, group, geometry, material, airportElevationM, key)
-          .finally(() => this.tileLoads.delete(key));
-        this.tileLoads.set(key, load);
-        jobs.push(load);
+    let nearestAirport = WORLD_AIRPORTS[0];
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    const centerX = tileOriginX + WORLD_TILE_METERS * 0.5;
+    const centerZ = tileOriginZ + WORLD_TILE_METERS * 0.5;
+    for (const airport of WORLD_AIRPORTS) {
+      const point = worldPositionForAirport(airport);
+      const distance = Math.hypot(centerX - point.x, centerZ - point.z);
+      if (distance < nearestDistance) {
+        nearestAirport = airport;
+        nearestDistance = distance;
       }
     }
-
-    for (const [key, group] of this.tileGroups) {
-      if (desired.has(key)) continue;
-      this.tileGroups.delete(key);
-      this.tileLoads.delete(key);
-      group.traverse(object => {
-        const mesh = object as THREE.Mesh;
-        const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
-        for (const material of materials) this.oceanMaterials.delete(material as THREE.MeshPhysicalMaterial);
-      });
-      this.terrainLayer.remove(group);
-      disposeObjectTree(group);
-    }
-    return jobs;
+    this.buildWorldTileInfrastructure(group, tileX, tileZ, nearestAirport);
+    this.buildWorldTileVegetation(group, tileX, tileZ, nearestDistance);
+    this.terrainLayer.add(group);
+    this.tileGroups.set(`${tileX}:${tileZ}`, group);
+    return group;
   }
 
-  private async loadTerrainTile(
-    tileX: number,
-    tileY: number,
-    group: THREE.Group,
-    geometry: THREE.BufferGeometry,
-    material: THREE.MeshStandardMaterial,
-    airportElevationM: number,
-    key: string
-  ): Promise<void> {
-    const demUrl = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${TILE_ZOOM}/${tileX}/${tileY}.png`;
-    const mapUrl = `https://tile.openstreetmap.org/${TILE_ZOOM}/${tileX}/${tileY}.png`;
+  private streamVisibleTerrain(force = false): void {
+    if (!this.origin || this.disposed) return;
+    const now = performance.now();
+    if (!force && now - this.lastTerrainStreamMs < 320) return;
+    this.lastTerrainStreamMs = now;
 
-    const [demResult, mapResult] = await Promise.allSettled([
-      this.loadImage(demUrl),
-      this.loadTexture(mapUrl)
-    ]);
+    this.camera.updateMatrixWorld(true);
+    this.terrainProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this.terrainFrustum.setFromProjectionMatrix(this.terrainProjection);
 
-    if (this.tileGroups.get(key) !== group || !group.parent) {
-      if (mapResult.status === "fulfilled") mapResult.value.dispose();
+    const groundPoints: THREE.Vector3[] = [];
+    const cornerValues: Array<[number, number]> = [
+      [-1, -1], [1, -1], [-1, 1], [1, 1],
+      [0, -1], [0, 0]
+    ];
+    for (const [x, y] of cornerValues) {
+      const farPoint = new THREE.Vector3(x, y, 0.999).unproject(this.camera);
+      const direction = farPoint.sub(this.camera.position).normalize();
+      if (direction.y >= -0.002) continue;
+      const distance = -this.camera.position.y / direction.y;
+      if (distance <= 0 || distance > this.camera.far) continue;
+      groundPoints.push(this.camera.position.clone().addScaledVector(direction, distance));
+    }
+
+    if (groundPoints.length === 0) {
+      // If the cockpit is aimed above the horizon there is no ground in that
+      // view. Keep only the aircraft's current ground tile rather than loading
+      // a fictitious rectangular map behind the sky.
+      const tx = Math.floor(this.aircraft.position.x / WORLD_TILE_METERS);
+      const tz = Math.floor(this.aircraft.position.z / WORLD_TILE_METERS);
+      const key = `${tx}:${tz}`;
+      if (!this.tileGroups.has(key)) this.createWorldTile(tx, tz);
+      for (const [existingKey, group] of this.tileGroups) {
+        if (existingKey === key) continue;
+        this.evictWorldTile(existingKey, group);
+      }
       return;
     }
 
-    if (mapResult.status === "fulfilled") {
-      const mapTexture = mapResult.value;
-      mapTexture.colorSpace = THREE.SRGBColorSpace;
-      mapTexture.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
-      material.map = mapTexture;
-      material.vertexColors = false;
-      material.color.set(0xffffff);
-      material.needsUpdate = true;
-    } else {
-      console.warn("Map imagery unavailable; procedural terrain is being used.", tileX, tileY);
+    let minX = Number.POSITIVE_INFINITY, maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY, maxZ = Number.NEGATIVE_INFINITY;
+    for (const point of groundPoints) {
+      minX = Math.min(minX, point.x);
+      maxX = Math.max(maxX, point.x);
+      minZ = Math.min(minZ, point.z);
+      maxZ = Math.max(maxZ, point.z);
     }
+    const pad = WORLD_TILE_METERS * 0.65;
+    minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
+    let minTileX = Math.floor(minX / WORLD_TILE_METERS);
+    let maxTileX = Math.floor(maxX / WORLD_TILE_METERS);
+    let minTileZ = Math.floor(minZ / WORLD_TILE_METERS);
+    let maxTileZ = Math.floor(maxZ / WORLD_TILE_METERS);
 
-    if (demResult.status === "fulfilled") {
-      try {
-        const demCanvas = document.createElement("canvas");
-        demCanvas.width = demCanvas.height = TILE_SIZE;
-        const ctx = demCanvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) throw new Error("Could not create terrain image sampling context");
-        ctx.drawImage(demResult.value, 0, 0, TILE_SIZE, TILE_SIZE);
-        const pixels = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data;
-        const positions = geometry.getAttribute("position") as THREE.BufferAttribute;
-        const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
-
-        for (let i = 0; i < positions.count; i++) {
-          const px = THREE.MathUtils.clamp(Math.round(uv.getX(i) * 255), 0, 255);
-          const py = THREE.MathUtils.clamp(Math.round((1 - uv.getY(i)) * 255), 0, 255);
-          const index = (py * TILE_SIZE + px) * 4;
-          const elevationM =
-            (pixels[index] * 256 + pixels[index + 1] + pixels[index + 2] / 256) - 32768;
-          const east = positions.getX(i) + group.position.x;
-          const south = positions.getZ(i) + group.position.z;
-          const fineRidge = (ridgedMultifractal(east * 0.00072 + 21.4, south * 0.00072 - 14.2) - 0.42) * 2.8;
-          const localDetail = THREE.MathUtils.smoothstep(Math.hypot(east, south), 1450, 3600);
-          positions.setY(i, elevationM + fineRidge * localDetail);
-        }
-
-        positions.needsUpdate = true;
-        geometry.computeVertexNormals();
-        // Build sea-surface triangles only where the streamed DEM is below
-        // the coastline threshold. Inland elevated terrain remains untouched.
-        const oceanGeometry = makeOceanGeometry(geometry, airportElevationM);
-        if (oceanGeometry) {
-          const oceanMaterial = makeOceanMaterial();
-          this.oceanMaterials.add(oceanMaterial);
-          const ocean = new THREE.Mesh(oceanGeometry, oceanMaterial);
-          ocean.name = "DEM-masked animated ocean";
-          ocean.frustumCulled = false;
-          ocean.renderOrder = 2;
-          group.add(ocean);
-        }
-      } catch (error) {
-        console.warn("Elevation unavailable; keeping procedural terrain relief.", tileX, tileY, error);
+    const candidates: Array<{ x: number; z: number; key: string; distance: number }> = [];
+    for (let tileX = minTileX; tileX <= maxTileX; tileX++) {
+      for (let tileZ = minTileZ; tileZ <= maxTileZ; tileZ++) {
+        const x0 = tileX * WORLD_TILE_METERS;
+        const z0 = tileZ * WORLD_TILE_METERS;
+        const bounds = new THREE.Box3(
+          new THREE.Vector3(x0, -this.worldOriginElevationM - 15, z0),
+          new THREE.Vector3(
+            x0 + WORLD_TILE_METERS,
+            2450 - this.worldOriginElevationM,
+            z0 + WORLD_TILE_METERS
+          )
+        );
+        if (!this.terrainFrustum.intersectsBox(bounds)) continue;
+        const key = `${tileX}:${tileZ}`;
+        candidates.push({
+          x: tileX, z: tileZ, key,
+          distance: Math.hypot(
+            x0 + WORLD_TILE_METERS * 0.5 - this.camera.position.x,
+            z0 + WORLD_TILE_METERS * 0.5 - this.camera.position.z
+          )
+        });
       }
-    } else {
-      console.warn("Elevation tile unavailable; keeping procedural terrain relief.", tileX, tileY);
+    }
+
+    // Protect frame time when the aircraft is very high and the visible
+    // perspective footprint becomes broad. The nearest visible cells win.
+    candidates.sort((a, b) => a.distance - b.distance);
+    const desired = new Set<string>();
+    for (const candidate of candidates.slice(0, MAX_VISIBLE_WORLD_TILES)) {
+      desired.add(candidate.key);
+      if (!this.tileGroups.has(candidate.key)) this.createWorldTile(candidate.x, candidate.z);
+    }
+    for (const [key, group] of [...this.tileGroups]) {
+      if (!desired.has(key)) this.evictWorldTile(key, group);
     }
   }
 
-  private loadImage(url: string): Promise<HTMLImageElement> {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error(`Image load failed: ${url}`));
-      img.src = url;
+  private evictWorldTile(key: string, group: THREE.Group): void {
+    this.tileGroups.delete(key);
+    const materialRefs = group.userData["nightMaterials"] as THREE.MeshStandardMaterial[] | undefined;
+    if (materialRefs) {
+      for (const material of materialRefs) {
+        const index = this.nightMaterials.findIndex(entry => entry.material === material);
+        if (index >= 0) this.nightMaterials.splice(index, 1);
+      }
+    }
+    group.traverse(object => {
+      const mesh = object as THREE.Mesh;
+      const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const material of materials) this.oceanMaterials.delete(material as THREE.MeshPhysicalMaterial);
     });
-  }
-
-  private loadTexture(url: string): Promise<THREE.Texture> {
-    return new Promise((resolve, reject) => {
-      new THREE.TextureLoader().load(url, resolve, undefined, reject);
-    });
+    for (let i = this.trafficRecords.length - 1; i >= 0; i--) {
+      if ((this.trafficRecords[i] as typeof this.trafficRecords[number] & { group?: THREE.Group }).group === group) {
+        this.trafficRecords.splice(i, 1);
+      }
+    }
+    this.terrainLayer.remove(group);
+    disposeObjectTree(group);
   }
 
   private makeAirportLabel(airport: Airport, x: number, z: number): THREE.Group {
