@@ -608,7 +608,14 @@ export class A320Simulation {
       // The rotation step begins at runway height with zero vertical velocity.
       // Do not immediately process that same height as a touchdown; allow the next
       // integration step to accelerate upward under lift before testing ground contact.
-      if (!justTookOff && s.altitudeM <= this.groundElevationM + GROUND_CLEARANCE_M) {
+      const runwayContactHeightM = this.groundElevationM + GROUND_CLEARANCE_M;
+      const descendingIntoRunway = nedVelocity.down > 0.15;
+      const belowRunwayContactPlane = s.altitudeM < runwayContactHeightM - 0.15;
+      if (
+        !justTookOff &&
+        s.altitudeM <= runwayContactHeightM + 0.05 &&
+        (descendingIntoRunway || belowRunwayContactPlane)
+      ) {
         const sinkRateMps = Math.max(0, nedVelocity.down);
         const unsafeLanding =
           !c.gearDown ||
