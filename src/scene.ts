@@ -2305,7 +2305,7 @@ export class A320Scene {
     for (const [key, group] of [...this.tileGroups]) {
       if (!this.desiredTerrainTiles.has(key)) this.evictWorldTile(key, group);
     }
-remove redundant pending queue filter  }
+  }
 
   private processTerrainWork(now: number): void {
     // Only attach one finished tile every ~24 ms. Geometry generation itself
