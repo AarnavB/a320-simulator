@@ -459,7 +459,13 @@ export class A320Simulation {
     liftCoefficient = clamp(liftCoefficient, -0.55, 1.9);
 
     const spoilerLiftFactor = 1 - c.spoilers * 0.55;
-    const liftN = qbar * this.config.wingAreaM2 * liftCoefficient * spoilerLiftFactor;
+    // Ground effect reduces wingtip-vortex losses close to the runway. This bounded
+    // approximation fades with height and is not used as a replacement for an aero table.
+    const heightAboveGroundM = Math.max(0, altitudeM - this.groundElevationM);
+    const groundEffectFactor =
+      1 + 0.05 * Math.exp(-4 * heightAboveGroundM / this.config.wingSpanM);
+    const liftN =
+      qbar * this.config.wingAreaM2 * liftCoefficient * spoilerLiftFactor * groundEffectFactor;
     const inducedDragFactor = 1 / (Math.PI * 0.82 * (this.config.wingSpanM ** 2 / this.config.wingAreaM2));
     const parasiteDragCoefficient =
       0.021 +
