@@ -139,9 +139,10 @@ function makeOceanMaterial(): THREE.MeshPhysicalMaterial {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
       `#include <begin_vertex>
-      float waveA = sin(dot(position.xz, vec2(0.0041, 0.0022)) + uOceanTime * 0.78) * 0.62;
-      float waveB = sin(dot(position.xz, vec2(-0.0018, 0.0054)) - uOceanTime * 0.53) * 0.34;
-      float waveC = sin(dot(position.xz, vec2(0.0091, -0.0068)) + uOceanTime * 1.21) * 0.12;
+      vec2 oceanWorld = (modelMatrix * vec4(position, 1.0)).xz;
+      float waveA = sin(dot(oceanWorld, vec2(0.0041, 0.0022)) + uOceanTime * 0.78) * 0.62;
+      float waveB = sin(dot(oceanWorld, vec2(-0.0018, 0.0054)) - uOceanTime * 0.53) * 0.34;
+      float waveC = sin(dot(oceanWorld, vec2(0.0091, -0.0068)) + uOceanTime * 1.21) * 0.12;
       transformed.y += waveA + waveB + waveC;`
     );
   };
@@ -302,6 +303,10 @@ export class A320Scene {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly sunDirection = new THREE.Vector3(-0.88, 0.24, 0.40).normalize();
   private readonly skyMaterial: THREE.ShaderMaterial;
+  private readonly environmentSky: Sky;
+  private readonly environmentScene = new THREE.Scene();
+  private readonly pmremGenerator: THREE.PMREMGenerator;
+  private lastEnvironmentBakeSeconds = 0;
   private readonly cloudLayer: THREE.Mesh;
   private readonly cloudUniforms: {
     uTime: { value: number };
@@ -470,8 +475,8 @@ export class A320Scene {
             if (height > -100.0 && height < 2500.0) {
               vec2 flow = vec2(uTime * 0.00055, -uTime * 0.00019);
               float n = cloudFbm(p.xz * 0.00019 + flow);
-              float coverageEdge = 1.0 - uCoverage * 0.82;
-              float shape = smoothstep(coverageEdge, 0.86, n);
+              float coverageEdge = mix(0.88, 0.40, uCoverage);
+              float shape = smoothstep(coverageEdge, 0.94, n);
               float vertical = smoothstep(-80.0, 380.0, height) *
                                (1.0 - smoothstep(1850.0, 2450.0, height));
               float vapour = exp(-pow((height + 1050.0) / 720.0, 2.0)) * 0.10;
@@ -499,11 +504,10 @@ export class A320Scene {
     this.cloudLayer.frustumCulled = false;
     this.scene.add(this.cloudLayer);
 
-    const environmentScene = new THREE.Scene();
-    environmentScene.add(sky.clone());
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(environmentScene, 0.04).texture;
-    pmrem.dispose();
+    this.environmentSky = sky.clone();
+    this.environmentScene.add(this.environmentSky);
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = this.pmremGenerator.fromScene(this.environmentScene, 0.04).texture;
 
     this.scene.add(this.terrainLayer, this.airportLayer, this.effectLayer);
     this.buildAircraft();
@@ -1942,6 +1946,17 @@ export class A320Scene {
     this.skyMaterial.uniforms["turbidity"].value = 6.8 + this.cloudCoverage * 3.6;
     this.skyMaterial.uniforms["rayleigh"].value = 1.55 + daylight * 1.45;
     this.skyMaterial.uniforms["mieCoefficient"].value = 0.0022 + this.cloudCoverage * 0.006;
+    const environmentUniforms = (this.environmentSky.material as THREE.ShaderMaterial).uniforms;
+    environmentUniforms["sunPosition"].value.copy(this.sunDirection);
+    environmentUniforms["turbidity"].value = this.skyMaterial.uniforms["turbidity"].value;
+    environmentUniforms["rayleigh"].value = this.skyMaterial.uniforms["rayleigh"].value;
+    environmentUniforms["mieCoefficient"].value = this.skyMaterial.uniforms["mieCoefficient"].value;
+    if (this.elapsedSeconds - this.lastEnvironmentBakeSeconds >= 75) {
+      const previousEnvironment = this.scene.environment;
+      this.scene.environment = this.pmremGenerator.fromScene(this.environmentScene, 0.04).texture;
+      previousEnvironment?.dispose();
+      this.lastEnvironmentBakeSeconds = this.elapsedSeconds;
+    }
     this.cloudUniforms.uTime.value = this.elapsedSeconds;
     this.cloudUniforms.uCoverage.value = this.cloudCoverage;
     this.cloudUniforms.uSunDirection.value.copy(this.sunDirection);
@@ -2211,6 +2226,7 @@ export class A320Scene {
     this.disposeGroupContents(this.effectLayer);
     this.disposeGroupContents(this.aircraft);
     this.scene.environment?.dispose();
+    this.pmremGenerator.dispose();
     this.ssrPass?.dispose();
     this.composer.dispose();
     this.renderer.dispose();
