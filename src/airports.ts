@@ -83,6 +83,50 @@ export class AirportRepository {
   runways: Runway[] = [];
   source = "Built-in airport starter set";
   loading = false;
+  private readonly byCode = new Map<string, Airport>();
+  private readonly byName = new Map<string, Airport>();
+  private readonly searchIndex: Array<{
+    airport: Airport;
+    ident: string;
+    iata: string;
+    name: string;
+    municipality: string;
+    country: string;
+  }> = [];
+  private readonly runwaysByAirport = new Map<string, Runway[]>();
+
+  constructor() {
+    this.rebuildAirportIndexes();
+  }
+
+  private rebuildAirportIndexes(): void {
+    this.byCode.clear();
+    this.byName.clear();
+    this.searchIndex.length = 0;
+    for (const airport of this.airports) {
+      const ident = airport.ident.toLowerCase();
+      const iata = airport.iata.toLowerCase();
+      const name = airport.name.toLowerCase();
+      const municipality = airport.municipality.toLowerCase();
+      const country = airport.country.toLowerCase();
+      this.byCode.set(ident, airport);
+      if (iata) this.byCode.set(iata, airport);
+      this.byName.set(name, airport);
+      this.searchIndex.push({ airport, ident, iata, name, municipality, country });
+    }
+  }
+
+  private rebuildRunwayIndex(): void {
+    this.runwaysByAirport.clear();
+    for (const runway of this.runways) {
+      const group = this.runwaysByAirport.get(runway.airportIdent) ?? [];
+      group.push(runway);
+      this.runwaysByAirport.set(runway.airportIdent, group);
+    }
+    for (const group of this.runwaysByAirport.values()) {
+      group.sort((a, b) => b.lengthFt - a.lengthFt);
+    }
+  }
 
   async load(onStatus?: (message: string) => void): Promise<void> {
     if (this.loading || this.source === "OurAirports public data") return;
@@ -106,6 +150,7 @@ export class AirportRepository {
       })).filter(a => a.ident && a.name && Number.isFinite(a.latitude) && Number.isFinite(a.longitude));
       if (parsed.length > 1000) {
         this.airports = parsed;
+        this.rebuildAirportIndexes();
         this.source = "OurAirports public data";
         onStatus?.(`Loaded ${parsed.length.toLocaleString()} airports and aerodromes.`);
       }
@@ -133,33 +178,49 @@ export class AirportRepository {
         lengthFt: Number(r.length_ft) || 0,
         surface: r.surface || "Unknown"
       }));
+      this.rebuildRunwayIndex();
     } catch (error) {
       console.warn("Runway data unavailable", error);
     }
   }
 
   find(query: string): Airport | undefined {
-    const q = query.trim().toUpperCase();
+    const q = query.trim().toLowerCase();
     if (!q) return undefined;
-    return this.airports.find(a => a.ident.toUpperCase() === q || a.iata.toUpperCase() === q) ??
-      this.airports.find(a => a.name.toUpperCase() === q);
+    return this.byCode.get(q) ?? this.byName.get(q);
   }
 
   search(query: string, limit = 80): Airport[] {
     const q = query.trim().toLowerCase();
-    const source = this.airports;
-    if (!q) return [...source].sort((a, b) => a.ident.localeCompare(b.ident)).slice(0, limit);
-    const exact = source.filter(a => a.ident.toLowerCase() === q || a.iata.toLowerCase() === q);
-    const starts = source.filter(a => a.ident.toLowerCase().startsWith(q) || a.iata.toLowerCase().startsWith(q));
-    const rest = source.filter(a =>
-      a.name.toLowerCase().includes(q) || a.municipality.toLowerCase().includes(q) ||
-      a.country.toLowerCase() === q
-    );
-    return [...new Map([...exact, ...starts, ...rest].map(a => [a.id, a])).values()].slice(0, limit);
+    const safeLimit = Math.max(1, Math.floor(limit));
+    if (!q) return this.airports.slice(0, safeLimit);
+
+    const exact: Airport[] = [];
+    const prefix: Airport[] = [];
+    const textMatches: Airport[] = [];
+
+    // One indexed pass over pre-normalised strings; do not run several Array.filter()
+    // scans or normalise every airport name again on each keystroke.
+    for (const item of this.searchIndex) {
+      if (item.ident === q || item.iata === q) {
+        exact.push(item.airport);
+      } else if (item.ident.startsWith(q) || item.iata.startsWith(q)) {
+        if (prefix.length < safeLimit) prefix.push(item.airport);
+      } else if (
+        (item.name.includes(q) || item.municipality.includes(q) || item.country === q) &&
+        textMatches.length < safeLimit
+      ) {
+        textMatches.push(item.airport);
+      }
+
+      if (exact.length >= safeLimit) break;
+    }
+
+    return [...exact, ...prefix, ...textMatches].slice(0, safeLimit);
   }
 
   runwaysFor(airport: Airport): Runway[] {
-    return this.runways.filter(r => r.airportIdent === airport.ident).sort((a, b) => b.lengthFt - a.lengthFt);
+    return this.runwaysByAirport.get(airport.ident) ?? [];
   }
 }
 
