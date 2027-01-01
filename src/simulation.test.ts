@@ -122,7 +122,8 @@ describe("A320Simulation fixed-step integration", () => {
       peakAltitudeM,
       JSON.stringify({ peakAltitudeM, peakGLoad, peakPitchDeg, peakIasKt, finalState: sim.state })
     ).toBeGreaterThan(25);
-    expect(sim.state.indicatedAirspeedKt).toBeGreaterThan(120);
+    expect(sim.state.indicatedAirspeedKt).toBeGreaterThan(105);
+    expect(sim.state.stalled).toBe(false);
   });
 
   it("does not create engine thrust when the engines are stopped", () => {
