@@ -6,8 +6,8 @@ A browser-based, real-time Airbus A320-inspired simulation prototype built with 
 
 ## Requirements
 
-- Node.js 20.19+ or 22.12+
-- npm 10+
+- Node.js 22.12+ (Node 22.24 was used in CI)
+- npm 11.19.1 (the project pins this version to avoid a known npm 10 peer-resolution failure with Vitest)
 - A modern desktop browser with WebGL 2 and Web Audio support
 - Internet access for the live OurAirports, OpenStreetMap and elevation tile datasets
 
@@ -16,6 +16,7 @@ A browser-based, real-time Airbus A320-inspired simulation prototype built with 
 ```bash
 git clone https://github.com/AarnavB/a320-simulator.git
 cd a320-simulator
+npm install --global npm@11.19.1
 npm install
 npm run dev
 ```
