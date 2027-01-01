@@ -518,7 +518,7 @@ export class A320Simulation {
     const pitchMomentCoefficient =
       -0.85 * (alpha - alphaZeroLiftRad) -
       7.5 * qHat +
-      0.075 * c.pitch;
+      0.20 * c.pitch;
     const yawMomentCoefficient = 0.22 * beta - 0.36 * rHat + 0.06 * c.yaw;
 
     const rollMomentNm =
