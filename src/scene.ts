@@ -1,11 +1,5 @@
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { SSRPass } from "three/addons/postprocessing/SSRPass.js";
 import { WORLD_AIRPORTS, WORLD_RUNWAYS, type Airport } from "./airports";
 import type { FlightState } from "./simulation";
 
@@ -14,11 +8,11 @@ export type CameraMode = "chase" | "cockpit" | "tower";
 type ActionHandler = (action: string) => void;
 
 const WORLD_TILE_METERS = 6000;
-const TERRAIN_SEGMENTS = 64;
+const TERRAIN_SEGMENTS = 96;
 const WORLD_ANCHOR_LAT = 13.1986;
 const WORLD_ANCHOR_LON = 77.7066;
 const WORLD_COS_LAT = Math.cos(WORLD_ANCHOR_LAT * Math.PI / 180);
-const MAX_VISIBLE_WORLD_TILES = 220;
+const MAX_VISIBLE_WORLD_TILES = 256;
 const WATER_BODIES = [
   { x: -42000, z: -52000, rx: 5200, rz: 7100, level: 746 },
   { x: 36500, z: 42500, rx: 8400, rz: 5100, level: 708 },
@@ -388,12 +382,6 @@ export class A320Scene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(56, 1, 0.1, 52000);
   readonly renderer: THREE.WebGLRenderer;
-  private readonly composer: EffectComposer;
-  private readonly bloomPass: UnrealBloomPass;
-  private readonly motionBlurPass: ShaderPass;
-  private readonly godRayPass: ShaderPass;
-  private readonly anamorphicPass: ShaderPass;
-  private readonly ssrPass?: SSRPass;
   private readonly highQuality: boolean;
   private readonly hemisphereLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
@@ -488,10 +476,10 @@ export class A320Scene {
     this.renderer.shadowMap.enabled = !lowPowerDevice;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.82;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene.background = new THREE.Color(0x657b9a);
-    this.scene.fog = new THREE.Fog(0x657b9a, 7200, 26000);
+    this.scene.fog = new THREE.Fog(0x657b9a, 10500, 36000);
 
     this.hemisphereLight = new THREE.HemisphereLight(0xb7cbe8, 0x252b40, 0.92);
     this.scene.add(this.hemisphereLight);
@@ -513,9 +501,9 @@ export class A320Scene {
     sky.scale.setScalar(450000);
     this.skyMaterial = sky.material as THREE.ShaderMaterial;
     const skyUniforms = this.skyMaterial.uniforms;
-    skyUniforms["turbidity"].value = 8.2;
+    skyUniforms["turbidity"].value = 5.8;
     skyUniforms["rayleigh"].value = 2.7;
-    skyUniforms["mieCoefficient"].value = 0.006;
+    skyUniforms["mieCoefficient"].value = 0.0034;
     skyUniforms["mieDirectionalG"].value = 0.84;
     skyUniforms["sunPosition"].value.copy(this.sunDirection);
     this.scene.add(sky);
@@ -528,7 +516,7 @@ export class A320Scene {
       uCloudBase: { value: 1850 },
       uCloudColor: { value: new THREE.Color(0xb8c7d8) },
       uSunDirection: { value: this.sunDirection.clone() },
-      uSteps: { value: this.highQuality ? 24 : 11 }
+      uSteps: { value: this.highQuality ? 40 : 28 }
     };
     const cloudMaterial = new THREE.ShaderMaterial({
       uniforms: this.cloudUniforms,
@@ -573,9 +561,10 @@ export class A320Scene {
           vec3 ray = normalize(vWorldPosition - cameraPosition);
           float alpha = 0.0;
           vec3 accumulated = vec3(0.0);
-          for (int i = 0; i < 24; i++) {
+          float rayJitter = hash21(gl_FragCoord.xy + vec2(uTime * 11.0, -uTime * 7.0));
+          for (int i = 0; i < 48; i++) {
             if (float(i) >= uSteps) break;
-            float distanceAlongRay = 900.0 + float(i) * (39000.0 / max(uSteps, 1.0));
+            float distanceAlongRay = 900.0 + (float(i) + rayJitter) * (39000.0 / max(uSteps, 1.0));
             vec3 p = cameraPosition + ray * distanceAlongRay;
             float height = p.y - uCloudBase;
             if (height > -1400.0 && height < 2500.0) {
@@ -619,131 +608,9 @@ export class A320Scene {
     this.buildAircraft();
     this.scene.add(this.aircraft);
 
-    // SSR is a screen-space ray march, enabled only on capable desktops.
-    // PMREM environment reflections remain the fallback for off-screen rays.
-    const renderWidth = this.canvas.clientWidth || window.innerWidth;
-    const renderHeight = this.canvas.clientHeight || window.innerHeight;
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    if (this.highQuality) {
-      const ssr = new SSRPass({
-        renderer: this.renderer, scene: this.scene, camera: this.camera,
-        width: renderWidth, height: renderHeight, selects: null, groundReflector: null
-      });
-      ssr.blur = true;
-      ssr.bouncing = false;
-      ssr.distanceAttenuation = true;
-      ssr.fresnel = true;
-      ssr.opacity = 0.22;
-      this.ssrPass = ssr;
-      this.composer.addPass(ssr);
-    }
-    this.motionBlurPass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        uDirection: { value: new THREE.Vector2() },
-        uStrength: { value: 0 }
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform sampler2D tDiffuse;
-        uniform vec2 uDirection;
-        uniform float uStrength;
-        varying vec2 vUv;
-        void main() {
-          vec2 blurVector = uDirection * uStrength;
-          vec4 color = texture2D(tDiffuse, vUv) * 0.28;
-          color += texture2D(tDiffuse, vUv - blurVector * 0.5) * 0.24;
-          color += texture2D(tDiffuse, vUv + blurVector * 0.5) * 0.24;
-          color += texture2D(tDiffuse, vUv - blurVector) * 0.12;
-          color += texture2D(tDiffuse, vUv + blurVector) * 0.12;
-          gl_FragColor = color;
-        }
-      `
-    });
-    this.composer.addPass(this.motionBlurPass);
-    this.godRayPass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
-        uStrength: { value: 0 }
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform sampler2D tDiffuse;
-        uniform vec2 uSunScreen;
-        uniform float uStrength;
-        varying vec2 vUv;
-        void main() {
-          vec4 base = texture2D(tDiffuse, vUv);
-          vec2 delta = (vUv - uSunScreen) * 0.055;
-          vec2 sampleUv = vUv;
-          float decay = 1.0;
-          float rays = 0.0;
-          for (int i = 0; i < 14; i++) {
-            sampleUv -= delta;
-            vec3 sampleColor = texture2D(tDiffuse, sampleUv).rgb;
-            float luminance = dot(sampleColor, vec3(0.2126, 0.7152, 0.0722));
-            rays += max(luminance - 0.68, 0.0) * decay;
-            decay *= 0.91;
-          }
-          base.rgb += vec3(1.0, 0.63, 0.38) * rays * uStrength * 0.009;
-          gl_FragColor = base;
-        }
-      `
-    });
-    this.composer.addPass(this.godRayPass);
-    this.anamorphicPass = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uStrength: { value: 0 }, uAspect: { value: renderWidth / Math.max(renderHeight, 1) } },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-      `,
-      fragmentShader: `
-        uniform sampler2D tDiffuse;
-        uniform float uStrength;
-        uniform float uAspect;
-        varying vec2 vUv;
-        void main() {
-          vec2 centred = (vUv - 0.5) * 2.0;
-          vec2 lensUv = 0.5 + centred * (1.0 + 0.010 * dot(centred, centred));
-          lensUv = clamp(lensUv, vec2(0.001), vec2(0.999));
-          float chroma = 0.00065 * uStrength;
-          vec3 colour;
-          colour.r = texture2D(tDiffuse, lensUv + vec2(chroma, 0.0)).r;
-          colour.g = texture2D(tDiffuse, lensUv).g;
-          colour.b = texture2D(tDiffuse, lensUv - vec2(chroma, 0.0)).b;
-          float flare = 0.0;
-          for (int i = -5; i <= 5; i++) {
-            vec2 sampleUv = lensUv + vec2(float(i) * 0.0038 * (1.0 / max(uAspect, 0.35)), 0.0);
-            vec3 sampleColour = texture2D(tDiffuse, clamp(sampleUv, vec2(0.001), vec2(0.999))).rgb;
-            float luma = dot(sampleColour, vec3(0.2126, 0.7152, 0.0722));
-            flare += max(luma - 0.86, 0.0) * (1.0 - abs(float(i)) / 7.0);
-          }
-          colour += vec3(0.22, 0.52, 0.76) * flare * uStrength * 0.0012;
-          colour += vec3(1.0, 0.48, 0.25) * flare * uStrength * 0.00055;
-          float vignette = smoothstep(1.34, 0.34, length(centred));
-          colour *= mix(0.84, 1.0, vignette);
-          gl_FragColor = vec4(colour, 1.0);
-        }
-      `
-    });
-    this.composer.addPass(this.anamorphicPass);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(renderWidth, renderHeight), this.highQuality ? 0.16 : 0.11, 0.34, 0.92);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
+    // Render directly through the physical perspective camera. Screen-space
+    // reflections, synthetic motion blur and anamorphic lens warping produced
+    // banding and stretched edges rather than improving the world image.
     this.smokePositions = new Float32Array(48 * 3);
     const smokeGeometry = new THREE.BufferGeometry();
     smokeGeometry.setAttribute("position", new THREE.BufferAttribute(this.smokePositions, 3));
@@ -2184,41 +2051,82 @@ export class A320Scene {
     return group;
   }
 
+  private intersectTerrainAlongRay(origin: THREE.Vector3, direction: THREE.Vector3): THREE.Vector3 | null {
+    if (direction.y >= -0.0005) return null;
+    const clearanceAt = (distance: number): number => {
+      const x = origin.x + direction.x * distance;
+      const z = origin.z + direction.z * distance;
+      const rayY = origin.y + direction.y * distance;
+      const water = worldWaterLevel(x, z);
+      const ground = water ?? worldTerrainElevation(x, z);
+      return rayY - (ground - this.worldOriginElevationM);
+    };
+
+    let previousDistance = 0;
+    let previousClearance = clearanceAt(0);
+    if (previousClearance <= 0) {
+      const water = worldWaterLevel(origin.x, origin.z);
+      const elevation = (water ?? worldTerrainElevation(origin.x, origin.z)) - this.worldOriginElevationM;
+      return new THREE.Vector3(origin.x, elevation, origin.z);
+    }
+
+    let distance = 80;
+    for (let sample = 0; sample < 48 && distance <= this.camera.far; sample++) {
+      const clearance = clearanceAt(distance);
+      if (clearance <= 0 && previousClearance > 0) {
+        let low = previousDistance;
+        let high = distance;
+        for (let refine = 0; refine < 8; refine++) {
+          const middle = (low + high) * 0.5;
+          if (clearanceAt(middle) > 0) low = middle;
+          else high = middle;
+        }
+        const hitDistance = (low + high) * 0.5;
+        const x = origin.x + direction.x * hitDistance;
+        const z = origin.z + direction.z * hitDistance;
+        const water = worldWaterLevel(x, z);
+        const elevation = (water ?? worldTerrainElevation(x, z)) - this.worldOriginElevationM;
+        return new THREE.Vector3(x, elevation, z);
+      }
+      previousDistance = distance;
+      previousClearance = clearance;
+      distance = Math.min(this.camera.far + 1, distance * 1.28 + 70);
+    }
+    return null;
+  }
+
   private streamVisibleTerrain(force = false): void {
     if (!this.origin || this.disposed) return;
     const now = performance.now();
-    if (!force && now - this.lastTerrainStreamMs < 320) return;
+    if (!force && now - this.lastTerrainStreamMs < 260) return;
     this.lastTerrainStreamMs = now;
 
     this.camera.updateMatrixWorld(true);
     this.terrainProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this.terrainFrustum.setFromProjectionMatrix(this.terrainProjection);
 
-    const groundPoints: THREE.Vector3[] = [];
-    const cornerValues: Array<[number, number]> = [
-      [-1, -1], [1, -1], [-1, 1], [1, 1],
-      [0, -1], [0, 0]
+    // Intersect a 3x3 screen sample with the actual height field. Flat y=0
+    // intersections drift away from valleys, lakes and airport plateaus.
+    const screenSamples: Array<[number, number]> = [
+      [-1, -1], [0, -1], [1, -1],
+      [-1, 0],  [0, 0],  [1, 0],
+      [-1, 1],  [0, 1],  [1, 1]
     ];
-    for (const [x, y] of cornerValues) {
+    const groundPoints: THREE.Vector3[] = [];
+    for (const [x, y] of screenSamples) {
       const farPoint = new THREE.Vector3(x, y, 0.999).unproject(this.camera);
       const direction = farPoint.sub(this.camera.position).normalize();
-      if (direction.y >= -0.002) continue;
-      const distance = -this.camera.position.y / direction.y;
-      if (distance <= 0 || distance > this.camera.far) continue;
-      groundPoints.push(this.camera.position.clone().addScaledVector(direction, distance));
+      const hit = this.intersectTerrainAlongRay(this.camera.position, direction);
+      if (hit) groundPoints.push(hit);
     }
 
     if (groundPoints.length === 0) {
-      // If the cockpit is aimed above the horizon there is no ground in that
-      // view. Keep only the aircraft's current ground tile rather than loading
-      // a fictitious rectangular map behind the sky.
       const tx = Math.floor(this.aircraft.position.x / WORLD_TILE_METERS);
       const tz = Math.floor(this.aircraft.position.z / WORLD_TILE_METERS);
       const key = `${tx}:${tz}`;
       if (!this.tileGroups.has(key)) this.createWorldTile(tx, tz);
       for (const [existingKey, group] of this.tileGroups) {
-        if (existingKey === key) continue;
-        this.evictWorldTile(existingKey, group);
+        if (existingKey !== key) this.evictWorldTile(existingKey, group);
       }
       return;
     }
@@ -2231,12 +2139,14 @@ export class A320Scene {
       minZ = Math.min(minZ, point.z);
       maxZ = Math.max(maxZ, point.z);
     }
-    const pad = WORLD_TILE_METERS * 0.65;
+
+    // A narrow margin is enough to retain tiles touched by the frustum edge.
+    const pad = WORLD_TILE_METERS * 0.22;
     minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
-    let minTileX = Math.floor(minX / WORLD_TILE_METERS);
-    let maxTileX = Math.floor(maxX / WORLD_TILE_METERS);
-    let minTileZ = Math.floor(minZ / WORLD_TILE_METERS);
-    let maxTileZ = Math.floor(maxZ / WORLD_TILE_METERS);
+    const minTileX = Math.floor(minX / WORLD_TILE_METERS);
+    const maxTileX = Math.floor(maxX / WORLD_TILE_METERS);
+    const minTileZ = Math.floor(minZ / WORLD_TILE_METERS);
+    const maxTileZ = Math.floor(maxZ / WORLD_TILE_METERS);
 
     const candidates: Array<{ x: number; z: number; key: string; distance: number }> = [];
     for (let tileX = minTileX; tileX <= maxTileX; tileX++) {
@@ -2244,17 +2154,12 @@ export class A320Scene {
         const x0 = tileX * WORLD_TILE_METERS;
         const z0 = tileZ * WORLD_TILE_METERS;
         const bounds = new THREE.Box3(
-          new THREE.Vector3(x0, -this.worldOriginElevationM - 15, z0),
-          new THREE.Vector3(
-            x0 + WORLD_TILE_METERS,
-            2450 - this.worldOriginElevationM,
-            z0 + WORLD_TILE_METERS
-          )
+          new THREE.Vector3(x0, -this.worldOriginElevationM - 25, z0),
+          new THREE.Vector3(x0 + WORLD_TILE_METERS, 2800 - this.worldOriginElevationM, z0 + WORLD_TILE_METERS)
         );
         if (!this.terrainFrustum.intersectsBox(bounds)) continue;
-        const key = `${tileX}:${tileZ}`;
         candidates.push({
-          x: tileX, z: tileZ, key,
+          x: tileX, z: tileZ, key: `${tileX}:${tileZ}`,
           distance: Math.hypot(
             x0 + WORLD_TILE_METERS * 0.5 - this.camera.position.x,
             z0 + WORLD_TILE_METERS * 0.5 - this.camera.position.z
@@ -2263,8 +2168,6 @@ export class A320Scene {
       }
     }
 
-    // Protect frame time when the aircraft is very high and the visible
-    // perspective footprint becomes broad. The nearest visible cells win.
     candidates.sort((a, b) => a.distance - b.distance);
     const desired = new Set<string>();
     for (const candidate of candidates.slice(0, MAX_VISIBLE_WORLD_TILES)) {
@@ -2441,9 +2344,6 @@ export class A320Scene {
     (this.rainLines.material as THREE.LineBasicMaterial).opacity = 0.34 * this.rainStrength;
     this.snowPoints.visible = this.snowStrength > 0.015;
     (this.snowPoints.material as THREE.PointsMaterial).opacity = 0.78 * this.snowStrength;
-    this.bloomPass.strength = 0.085 + (1 - daylight) * 0.025 + Math.max(this.rainStrength, this.snowStrength) * 0.012;
-    this.godRayPass.uniforms["uStrength"].value = daylight * (1 - this.cloudCoverage) * 0.62;
-    this.anamorphicPass.uniforms["uStrength"].value = daylight * (1 - this.cloudCoverage) * 0.62;
     if (this.elapsedSeconds - this.lastEnvironmentLabelSeconds >= 1.0) {
       const hours = Math.floor(this.dayClockHours);
       const minutes = Math.floor((this.dayClockHours - hours) * 60);
@@ -2579,16 +2479,6 @@ export class A320Scene {
     // leave the sky/weather bubble behind at the airport origin.
     this.cloudLayer.position.copy(this.camera.position);
     this.updateWeatherParticles(_dt);
-    const sunScreenPosition = this.camera.position.clone()
-      .addScaledVector(this.sunDirection, 12000)
-      .project(this.camera);
-    this.godRayPass.uniforms["uSunScreen"].value.set(
-      sunScreenPosition.x * 0.5 + 0.5,
-      sunScreenPosition.y * 0.5 + 0.5
-    );
-    const sunVisible = sunScreenPosition.z > -1 && sunScreenPosition.z < 1 &&
-      Math.abs(sunScreenPosition.x) < 1.25 && Math.abs(sunScreenPosition.y) < 1.25;
-    if (!sunVisible) this.godRayPass.uniforms["uStrength"].value = 0;
 
     this.updateTraffic(_dt);
     this.streamVisibleTerrain();
@@ -2598,25 +2488,7 @@ export class A320Scene {
       this.lastScreenUpdateMs = now;
     }
 
-    // Subtle camera-motion blur follows travel projected into the view plane.
-    // It is a screen-space approximation rather than a full velocity buffer.
-    const cameraTravel = this.hasPreviousCamera ? this.camera.position.distanceTo(this.previousCameraPosition) : 0;
-    const cameraTurn = this.hasPreviousCamera
-      ? 2 * Math.acos(THREE.MathUtils.clamp(Math.abs(this.camera.quaternion.dot(this.previousCameraQuaternion)), 0, 1))
-      : 0;
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
-    const movement = this.camera.position.clone().sub(this.previousCameraPosition);
-    const blurDirection = new THREE.Vector2(movement.dot(right), -movement.dot(up));
-    if (blurDirection.lengthSq() > 1e-8) blurDirection.normalize();
-    this.motionBlurPass.uniforms["uDirection"].value.copy(blurDirection);
-    this.motionBlurPass.uniforms["uStrength"].value = THREE.MathUtils.clamp(
-      cameraTravel * 0.00105 + cameraTurn * 0.038, 0, 0.018
-    );
-    this.previousCameraPosition.copy(this.camera.position);
-    this.previousCameraQuaternion.copy(this.camera.quaternion);
-    this.hasPreviousCamera = true;
-    this.composer.render(_dt);
+    this.renderer.render(this.scene, this.camera);
   }
 
   private updateScreens(state: FlightState): void {
@@ -2666,8 +2538,6 @@ export class A320Scene {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(width, height, false);
-    this.composer.setSize(width, height);
-    this.anamorphicPass.uniforms["uAspect"].value = width / Math.max(height, 1);
     this.camera.aspect = width / Math.max(height, 1);
     this.camera.updateProjectionMatrix();
   };
@@ -2686,8 +2556,6 @@ export class A320Scene {
     this.disposeGroupContents(this.aircraft);
     this.scene.environment?.dispose();
     this.pmremGenerator.dispose();
-    this.ssrPass?.dispose();
-    this.composer.dispose();
     this.renderer.dispose();
   }
 }
