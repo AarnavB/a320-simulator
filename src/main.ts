@@ -244,8 +244,15 @@ function renderAirportResults(query = ""): void {
   }));
 }
 
-function renderDatalist(): void {
-  $("airport-options").innerHTML = airports.airports.map(a =>
+function renderDatalist(query = ""): void {
+  // Keep the browser datalist deliberately small. Dumping the full worldwide CSV into
+  // a native <datalist> creates tens of thousands of DOM nodes and stalls input/rendering.
+  const q = query.trim();
+  const suggestions = q
+    ? airports.search(q, 40)
+    : airports.airports.filter(a => a.type === "large_airport").slice(0, 60);
+
+  $("airport-options").innerHTML = suggestions.map(a =>
     `<option value="${escapeHtml(a.ident)}">${escapeHtml(a.name)} · ${escapeHtml(a.municipality)} ${escapeHtml(a.iata)}</option>`
   ).join("");
 }
@@ -270,8 +277,10 @@ async function applyFlightPlan(reset = true): Promise<void> {
   text("route-status", `${departure.ident} → ${destination.ident}`);
   atc.reset();
   atc.say(`${input("callsign-input").value || "AIB320"}, flight plan loaded. Departure ${departure.ident}, destination ${destination.ident}.`);
-  await world.setOrigin(departure, airports.airports, runwayHeading);
-  text("world-status", "REAL TERRAIN · STREAMED");
+  text("world-status", "AIRPORT SCENERY READY · TERRAIN STREAMING");
+  void world.setOrigin(departure, airports.airports, runwayHeading).then(() => {
+    text("world-status", "TERRAIN LOADED OR PROCEDURAL FALLBACK ACTIVE");
+  });
   toast(`Flight plan loaded · ${departure.ident} to ${destination.ident}`);
 }
 
@@ -514,6 +523,9 @@ function bindUI(): void {
   input("waypoint-input").addEventListener("keydown", e => { if (e.key === "Enter") addWaypoint(); });
   $("load-plan").addEventListener("click", () => void applyFlightPlan(true));
   $("airport-search").addEventListener("input", () => renderAirportResults(input("airport-search").value));
+  ["dep-input", "dest-input", "waypoint-input"].forEach(id => {
+    input(id).addEventListener("input", () => renderDatalist(input(id).value));
+  });
   document.querySelectorAll<HTMLElement>("[data-filter]").forEach(button => button.addEventListener("click", () => {
     searchFilter = button.dataset.filter || "all";
     document.querySelectorAll(".filter-chip").forEach(b => b.classList.toggle("active", b === button));
@@ -650,7 +662,7 @@ function boot(): void {
     renderDatalist();
     renderAirportResults(input("airport-search").value);
     void refreshRunways().then(() => routeSummary());
-    text("world-status", "AIRPORT DATA READY");
+    text("world-status", "AIRPORT DATABASE READY · SCENERY STREAMING");
   });
   world.renderer.domElement.addEventListener("webglcontextlost", (e: Event) => {
     e.preventDefault();
