@@ -16,7 +16,7 @@ type ActionHandler = (action: string) => void;
 const TILE_ZOOM = 13;
 const TILE_SIZE = 256;
 const WORLD_METERS = 40075016.68557849;
-const TERRAIN_SEGMENTS = 48;
+const TERRAIN_SEGMENTS = 72;
 const TILE_WINDOW_RADIUS = 1;
 
 function disposeObjectTree(root: THREE.Object3D): void {
@@ -47,17 +47,107 @@ function deterministicNoise(x: number, z: number): number {
   return value - Math.floor(value);
 }
 
+function smoothNoise(x: number, z: number): number {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const a = deterministicNoise(ix, iz);
+  const b = deterministicNoise(ix + 1, iz);
+  const c = deterministicNoise(ix, iz + 1);
+  const d = deterministicNoise(ix + 1, iz + 1);
+  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(a, b, sx), THREE.MathUtils.lerp(c, d, sx), sz);
+}
+
+function ridgedMultifractal(x: number, z: number): number {
+  let sum = 0;
+  let amplitude = 0.58;
+  let frequency = 1;
+  let weight = 1;
+  let normaliser = 0;
+  for (let octave = 0; octave < 6; octave++) {
+    const signal = 1 - Math.abs(smoothNoise(x * frequency, z * frequency) * 2 - 1);
+    const ridge = signal * signal * weight;
+    sum += ridge * amplitude;
+    normaliser += amplitude;
+    weight = THREE.MathUtils.clamp(ridge * 2.05, 0, 1);
+    frequency *= 2.03;
+    amplitude *= 0.52;
+  }
+  return normaliser > 0 ? sum / normaliser : 0;
+}
+
 function terrainHeight(east: number, south: number): number {
   const broad =
-    Math.sin(east * 0.00048) * 17 +
-    Math.cos(south * 0.00057) * 14 +
-    Math.sin((east + south) * 0.00031) * 8;
-  const detail =
-    Math.sin(east * 0.0021 + south * 0.0017) * 2.2 +
-    Math.cos(east * 0.0033 - south * 0.0024) * 1.1;
-  const centre = Math.sin(0) * 17 + Math.cos(0) * 14 + Math.sin(0) * 8;
-  const airportFlattening = THREE.MathUtils.smoothstep(Math.hypot(east, south), 650, 1500);
-  return (broad - centre + detail) * airportFlattening;
+    Math.sin(east * 0.00032) * 13 +
+    Math.cos(south * 0.00039) * 11 +
+    Math.sin((east + south) * 0.00021) * 7;
+  const ridges = (ridgedMultifractal(east * 0.00019 + 13.7, south * 0.00019 - 8.2) - 0.40) * 112;
+  const secondaryRidges = (ridgedMultifractal(east * 0.00058 - 5.1, south * 0.00058 + 17.4) - 0.38) * 18;
+  const detail = (smoothNoise(east * 0.004, south * 0.004) - 0.5) * 4.2;
+  const airportFlattening = THREE.MathUtils.smoothstep(Math.hypot(east, south), 720, 1850);
+  return (broad + ridges + secondaryRidges + detail) * airportFlattening;
+}
+
+function makeOceanGeometry(terrain: THREE.BufferGeometry, airportElevationM: number): THREE.BufferGeometry | null {
+  const terrainPositions = terrain.getAttribute("position") as THREE.BufferAttribute;
+  const terrainUv = terrain.getAttribute("uv") as THREE.BufferAttribute;
+  const terrainIndex = terrain.getIndex();
+  if (!terrainIndex) return null;
+  const positions = new Float32Array(terrainPositions.count * 3);
+  const uvs = new Float32Array(terrainPositions.count * 2);
+  for (let i = 0; i < terrainPositions.count; i++) {
+    positions[i * 3] = terrainPositions.getX(i);
+    positions[i * 3 + 1] = airportElevationM;
+    positions[i * 3 + 2] = terrainPositions.getZ(i);
+    uvs[i * 2] = terrainUv.getX(i);
+    uvs[i * 2 + 1] = terrainUv.getY(i);
+  }
+  const indices: number[] = [];
+  const source = terrainIndex.array;
+  const seaLevelThreshold = 1.4;
+  for (let i = 0; i < source.length; i += 3) {
+    const a = source[i], b = source[i + 1], c = source[i + 2];
+    if (
+      terrainPositions.getY(a) <= seaLevelThreshold &&
+      terrainPositions.getY(b) <= seaLevelThreshold &&
+      terrainPositions.getY(c) <= seaLevelThreshold
+    ) indices.push(a, b, c);
+  }
+  if (indices.length < 3) return null;
+  const water = new THREE.BufferGeometry();
+  water.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  water.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  water.setIndex(indices);
+  water.computeVertexNormals();
+  return water;
+}
+
+function makeOceanMaterial(): THREE.MeshPhysicalMaterial {
+  const material = new THREE.MeshPhysicalMaterial({
+    color: 0x174b62, metalness: 0.18, roughness: 0.16,
+    clearcoat: 1, clearcoatRoughness: 0.11,
+    envMapIntensity: 1.65
+  });
+  const oceanUniforms = { uOceanTime: { value: 0 } };
+  material.onBeforeCompile = shader => {
+    shader.uniforms["uOceanTime"] = oceanUniforms.uOceanTime;
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <common>",
+      "#include <common>\nuniform float uOceanTime;"
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+      float waveA = sin(dot(position.xz, vec2(0.0041, 0.0022)) + uOceanTime * 0.78) * 0.62;
+      float waveB = sin(dot(position.xz, vec2(-0.0018, 0.0054)) - uOceanTime * 0.53) * 0.34;
+      float waveC = sin(dot(position.xz, vec2(0.0091, -0.0068)) + uOceanTime * 1.21) * 0.12;
+      transformed.y += waveA + waveB + waveC;`
+    );
+  };
+  material.customProgramCacheKey = () => "a320-ocean-spectrum-v1";
+  material.userData["oceanUniforms"] = oceanUniforms;
+  return material;
 }
 
 function makeProceduralTerrainGeometry(
