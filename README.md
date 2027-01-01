@@ -1,8 +1,8 @@
 # A320 Flight Deck — Browser Simulator
 
-A browser-based, real-time Airbus A320-inspired simulation prototype built with TypeScript, Three.js and Vite. It combines an interactive 3D aircraft and flight deck, flight-plan editor, worldwide aerodrome directory, terrain streaming, simplified aerodynamic flight model, keyboard controls, synthetic engine audio and event-driven ATC voice.
+A browser-based, real-time Airbus A320-inspired simulation prototype built with TypeScript, Three.js and Vite. It combines an interactive 3D aircraft and flight deck, flight-plan editor, worldwide aerodrome directory, terrain streaming, fixed-step rigid-body flight model with provisional aerodynamics, keyboard controls, synthetic engine audio and event-driven ATC voice.
 
-> **Important:** This is an educational entertainment prototype, not an approved flight-training device, certified flight simulator, navigation database, aircraft performance tool or source of operational flight information. The flight model is an intentionally simplified point-mass model. It is not an Airbus flight-control-law implementation and must never be used to plan or conduct real aviation operations.
+> **Important:** This is an educational entertainment prototype, not an approved flight-training device, certified flight simulator, navigation database, aircraft performance tool or source of operational flight information. The flight model is an educational rigid-body prototype with provisional aerodynamic coefficients, simplified engines and simplified ground handling. It is not calibrated to Airbus data, is not an Airbus flight-control-law implementation and must never be used to plan or conduct real aviation operations.
 
 ## Requirements
 
@@ -26,6 +26,7 @@ Open the local URL printed by Vite (normally `http://localhost:5173`).
 
 ```bash
 npm run typecheck
+npm run test:run
 npm run build
 npm run preview
 ```
@@ -104,4 +105,4 @@ You can also connect the GitHub repository in the Vercel dashboard. Once the pro
 
 ## Development status and validation
 
-This is the initial engineering foundation. The latest GitHub Actions run for the current feature-branch head passed `npm install`, `npm run typecheck` and `npm run build` (January 1, 2027). This confirms dependency resolution, strict TypeScript checking and Vite bundling; it does not replace browser QA. Terrain/imagery availability, airport-data CORS, WebGL performance, browser audio permissions, runtime controls and flight handling still require testing on target browsers and devices. Operationally accurate A320 systems, procedures, navigation/performance databases, weather, live ATC, traffic separation, failures and certification are explicitly outside the current prototype.
+This is the initial engineering foundation. The latest GitHub Actions run for the current feature-branch head passed `npm install`, `npm run typecheck` and `npm run build` (January 1, 2027). The current flight-dynamics branch adds Vitest regression tests for fixed-step determinism, thrust/engine behaviour, parking-brake hold, airport reset, input clamping and airspeed outputs. CI runs these tests between type-checking and bundling. Passing tests do not replace browser QA or aerodynamic calibration. Terrain/imagery availability, airport-data CORS, WebGL performance, browser audio permissions, runtime controls and flight handling still require testing on target browsers and devices. Operationally accurate A320 systems, procedures, navigation/performance databases, weather, live ATC, traffic separation, failures and certification are explicitly outside the current prototype.
