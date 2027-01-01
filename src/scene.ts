@@ -519,8 +519,9 @@ export class A320Scene {
     });
     reflect.rotation.x = -Math.PI / 2;
     reflect.position.set(0, 0.11, -520);
-    reflect.material.transparent = true;
-    reflect.material.opacity = 0.16;
+    const reflectorMaterial = reflect.material as THREE.MeshBasicMaterial;
+    reflectorMaterial.transparent = true;
+    reflectorMaterial.opacity = 0.16;
     runwayLayer.add(reflect);
     const threshold = new THREE.Mesh(new THREE.BoxGeometry(100, 0.08, 4), stripeMaterial);
     threshold.position.set(0, 0.24, -1200);
