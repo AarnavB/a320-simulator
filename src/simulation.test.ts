@@ -77,7 +77,7 @@ describe("A320Simulation fixed-step integration", () => {
     sim.controls.engineRunning = true;
     sim.controls.thrust = 1;
     sim.controls.brakes = 0;
-    sim.controls.pitch = 1.0;
+    sim.controls.pitch = 0.8;
     sim.controls.flaps = 1;
     sim.controls.gearDown = true;
 
