@@ -30,6 +30,8 @@ export interface FlightControls {
   autothrust: boolean;
   engineRunning: boolean;
   antiIce: boolean;
+  beaconOn: boolean;
+  landingLightsOn: boolean;
 }
 
 export interface FlightState {
@@ -233,7 +235,9 @@ export class A320Simulation {
     autopilot: false,
     autothrust: false,
     engineRunning: false,
-    antiIce: false
+    antiIce: false,
+    beaconOn: false,
+    landingLightsOn: false
   };
 
   readonly state: FlightState = {
@@ -368,7 +372,9 @@ export class A320Simulation {
       autopilot: false,
       autothrust: false,
       engineRunning: false,
-      antiIce: false
+      antiIce: false,
+      beaconOn: false,
+      landingLightsOn: false
     });
   }
 
