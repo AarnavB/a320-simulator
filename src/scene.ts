@@ -1080,13 +1080,14 @@ export class A320Scene {
     const passengerWindowMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x0a2230, metalness: 0.12, roughness: 0.09, clearcoat: 1
     });
-    const passengerWindows = new THREE.InstancedMesh(passengerWindowGeometry, passengerWindowMaterial, 42);
+    const passengerWindows = new THREE.InstancedMesh(passengerWindowGeometry, passengerWindowMaterial, 50);
     const windowDummy = new THREE.Object3D();
     let windowIndex = 0;
     for (const side of [-1, 1]) {
-      for (let index = 0; index < 21; index++) {
-        const z = -5.55 + index * 0.84;
-        windowDummy.position.set(side * 1.89, 0.38, z);
+      for (let index = 0; index < 25; index++) {
+        const z = -5.55 + index * 0.80;
+        const aftTaper = z > 11.1;
+        windowDummy.position.set(side * (aftTaper ? 1.78 : 1.89), aftTaper ? 0.35 : 0.38, z);
         windowDummy.scale.set(0.038, 0.105, 0.15);
         windowDummy.updateMatrix();
         passengerWindows.setMatrixAt(windowIndex++, windowDummy.matrix);
@@ -1095,7 +1096,7 @@ export class A320Scene {
       doorOutline.position.set(side * 1.92, 0.12, -7.55);
       this.aircraft.add(doorOutline);
       const rearDoorOutline = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.45, 0.92), metal);
-      rearDoorOutline.position.set(side * 1.92, 0.12, 13.15);
+      rearDoorOutline.position.set(side * 1.76, 0.12, 13.15);
       this.aircraft.add(rearDoorOutline);
       const staticPort = new THREE.Mesh(new THREE.CircleGeometry(0.045, 12), darkBlue);
       staticPort.position.set(side * 1.956, 0.15, -2.5);
@@ -1169,8 +1170,8 @@ export class A320Scene {
 
     // Passenger cabin furnishings are inside the pressure shell. Instancing
     // keeps this interior at one draw call per seat component type.
-    const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(2.70, 0.12, 18.6), darkBlue);
-    cabinFloor.position.set(0, -1.42, 4.3);
+    const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(2.70, 0.12, 20.0), darkBlue);
+    cabinFloor.position.set(0, -1.42, 4.5);
     this.aircraft.add(cabinFloor);
     const seatShellMaterial = new THREE.MeshStandardMaterial({ color: 0x24445d, roughness: 0.86 });
     const seatCushionMaterial = new THREE.MeshStandardMaterial({ color: 0x4a7089, roughness: 0.92 });
