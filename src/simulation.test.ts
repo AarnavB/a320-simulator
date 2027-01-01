@@ -88,7 +88,11 @@ describe("A320Simulation fixed-step integration", () => {
     let peakIasKt = sim.state.indicatedAirspeedKt;
     for (let frame = 0; frame < 60 * 60; frame++) {
       sim.step(1 / 60);
-      reachedAirborne ||= !sim.state.onGround;
+      if (!sim.state.onGround) {
+        reachedAirborne = true;
+        // Release the W-key rotation input after lift-off, as a pilot would.
+        sim.controls.pitch = 0;
+      }
       peakAltitudeM = Math.max(peakAltitudeM, sim.state.altitudeM);
       peakGLoad = Math.max(peakGLoad, sim.state.gLoad);
       peakPitchDeg = Math.max(peakPitchDeg, sim.state.pitchDeg);
