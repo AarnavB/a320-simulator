@@ -74,6 +74,9 @@ export const A320_TAILPLANE_STATIONS: LiftingSurfaceStation[] = [
 ];
 
 export const A320_FIN_STATIONS: VerticalSurfaceStation[] = [
+  // The buried fin root begins inside the fuselage so the visible fin emerges
+  // continuously from the dorsal fuselage fairing.
+  { height: 0.82, chord: 6.10, leadingZ: 9.92 },
   { height: 1.75, chord: 5.95, leadingZ: 10.15 },
   { height: 3.2, chord: 5.45, leadingZ: 10.55 },
   { height: 5.4, chord: 4.45, leadingZ: 11.35 },
