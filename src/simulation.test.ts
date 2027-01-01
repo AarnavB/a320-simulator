@@ -72,6 +72,23 @@ describe("A320Simulation fixed-step integration", () => {
     expect(sim.state.onGround).toBe(true);
   });
 
+  it("leaves the runway only after the wing can support the aircraft", () => {
+    const sim = new A320Simulation();
+    sim.controls.engineRunning = true;
+    sim.controls.thrust = 1;
+    sim.controls.brakes = 0;
+    sim.controls.pitch = 0.8;
+    sim.controls.flaps = 1;
+    sim.controls.gearDown = true;
+
+    advanceAtFrameRate(sim, 45, 60);
+
+    expect(sim.state.crash).toBe(false);
+    expect(sim.state.onGround).toBe(false);
+    expect(sim.state.altitudeM).toBeGreaterThan(1.2);
+    expect(sim.state.indicatedAirspeedKt).toBeGreaterThan(140);
+  });
+
   it("does not create engine thrust when the engines are stopped", () => {
     const sim = new A320Simulation();
     sim.controls.thrust = 1;
