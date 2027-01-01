@@ -722,7 +722,7 @@ export class A320Scene {
     const cockpitWindshieldCutout = {
       zMin: -15.45,
       zMax: -14.95,
-      angleMin: 2 * Math.PI / 64,
+      angleMin: 4 * Math.PI / 64,
       angleMax: 30 * Math.PI / 32
     };
     const fuselage = new THREE.Mesh(
