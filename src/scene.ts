@@ -1494,51 +1494,123 @@ export class A320Scene {
   }
 
   private buildAirportVegetation(parent: THREE.Group): void {
-    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x594632, roughness: 1 });
-    const canopyMaterial = new THREE.MeshStandardMaterial({ color: 0x426a42, roughness: 1 });
-    const trunkGeometry = new THREE.CylinderGeometry(0.45, 0.7, 5.2, 6);
-    const canopyGeometry = new THREE.ConeGeometry(4.4, 12, 7);
-    const count = 190;
-    const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, count);
-    const canopies = new THREE.InstancedMesh(canopyGeometry, canopyMaterial, count);
+    const high = this.highQuality;
+    const treeCount = high ? 330 : 185;
+    const shrubCount = high ? 980 : 480;
+    const grassCount = high ? 3200 : 1350;
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6b5038, roughness: 0.98 });
+    const canopyMaterial = new THREE.MeshStandardMaterial({ color: 0x416b49, roughness: 0.96 });
+    const undergrowthMaterial = new THREE.MeshStandardMaterial({ color: 0x4f7948, roughness: 1 });
+    const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x63844b, roughness: 1 });
+    const trunks = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.36, 0.66, 5.8, 7), trunkMaterial, treeCount
+    );
+    const canopies = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1, 1), canopyMaterial, treeCount
+    );
+    const upperCanopies = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(1, 1), canopyMaterial, treeCount
+    );
+    const shrubs = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(1, 1), undergrowthMaterial, shrubCount
+    );
+    const grass = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(0.16, 1.05, 4), grassMaterial, grassCount
+    );
     const dummy = new THREE.Object3D();
-    let placed = 0;
+    const tint = new THREE.Color();
     let seed = 7103;
     const random = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
+    const validGround = (x: number, z: number) => {
+      const inRunwayCorridor = Math.abs(x) < 270 && z > -1850 && z < 850;
+      const inTerminalApron = x > 80 && x < 850 && z > -920 && z < 190;
+      const inCityCore = Math.abs(x) < 390 && Math.abs(z) < 820;
+      return !inRunwayCorridor && !inTerminalApron && !inCityCore;
+    };
 
-    for (let attempt = 0; attempt < count * 3 && placed < count; attempt++) {
+    let treePlaced = 0;
+    for (let attempt = 0; attempt < treeCount * 9 && treePlaced < treeCount; attempt++) {
       const angle = random() * Math.PI * 2;
-      const radius = 380 + random() * 1800;
+      const radius = 430 + random() * 2350;
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
-      const insideRunwayCorridor = Math.abs(x) < 240 && z > -1550 && z < 500;
-      const insideTerminalApron = x > 100 && x < 760 && z > -800 && z < 100;
-      if (insideRunwayCorridor || insideTerminalApron) continue;
-
-      const scale = 0.72 + random() * 0.72;
-      dummy.position.set(x, 2.5 * scale, z);
+      if (!validGround(x, z)) continue;
+      const scale = 0.68 + random() * 0.78;
+      const base = terrainHeight(x, z);
+      const trunkHeight = 4.3 + scale * 1.5;
+      dummy.position.set(x, base + trunkHeight * 0.5, z);
       dummy.rotation.y = random() * Math.PI * 2;
-      dummy.scale.setScalar(scale);
+      dummy.scale.set(scale, scale, scale);
       dummy.updateMatrix();
-      trunks.setMatrixAt(placed, dummy.matrix);
+      trunks.setMatrixAt(treePlaced, dummy.matrix);
 
-      dummy.position.y = 10 * scale;
-      dummy.scale.setScalar(scale);
+      dummy.position.set(x, base + trunkHeight + 2.6 * scale, z);
+      dummy.scale.set(4.2 * scale, 4.8 * scale, 4.0 * scale);
       dummy.updateMatrix();
-      canopies.setMatrixAt(placed, dummy.matrix);
-      placed++;
+      canopies.setMatrixAt(treePlaced, dummy.matrix);
+      tint.setHSL(0.29 + random() * 0.045, 0.28 + random() * 0.18, 0.25 + random() * 0.11);
+      canopies.setColorAt(treePlaced, tint);
+
+      dummy.position.set(x + (random() - 0.5) * 1.5, base + trunkHeight + 5.1 * scale, z + (random() - 0.5) * 1.5);
+      dummy.scale.set(2.8 * scale, 3.2 * scale, 2.8 * scale);
+      dummy.updateMatrix();
+      upperCanopies.setMatrixAt(treePlaced, dummy.matrix);
+      upperCanopies.setColorAt(treePlaced, tint);
+      treePlaced++;
     }
 
-    trunks.count = placed;
-    canopies.count = placed;
-    trunks.instanceMatrix.needsUpdate = true;
-    canopies.instanceMatrix.needsUpdate = true;
-    trunks.receiveShadow = true;
-    canopies.castShadow = true;
-    parent.add(trunks, canopies);
+    let shrubPlaced = 0;
+    for (let attempt = 0; attempt < shrubCount * 4 && shrubPlaced < shrubCount; attempt++) {
+      const angle = random() * Math.PI * 2;
+      const radius = 370 + random() * 2500;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (!validGround(x, z)) continue;
+      const scale = 0.9 + random() * 2.4;
+      const base = terrainHeight(x, z);
+      dummy.position.set(x, base + 0.85 * scale, z);
+      dummy.rotation.set(random() * 0.18, random() * Math.PI * 2, random() * 0.18);
+      dummy.scale.set(1.6 * scale, 0.8 * scale, 1.4 * scale);
+      dummy.updateMatrix();
+      shrubs.setMatrixAt(shrubPlaced, dummy.matrix);
+      tint.setHSL(0.27 + random() * 0.07, 0.30 + random() * 0.24, 0.25 + random() * 0.14);
+      shrubs.setColorAt(shrubPlaced, tint);
+      shrubPlaced++;
+    }
+
+    let grassPlaced = 0;
+    for (let attempt = 0; attempt < grassCount * 5 && grassPlaced < grassCount; attempt++) {
+      const angle = random() * Math.PI * 2;
+      const radius = 300 + random() * 2700;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (!validGround(x, z)) continue;
+      const scale = 0.45 + random() * 1.3;
+      const base = terrainHeight(x, z);
+      dummy.position.set(x, base + 0.48 * scale, z);
+      dummy.rotation.set(0, random() * Math.PI * 2, (random() - 0.5) * 0.14);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      grass.setMatrixAt(grassPlaced, dummy.matrix);
+      tint.setHSL(0.25 + random() * 0.08, 0.28 + random() * 0.22, 0.30 + random() * 0.14);
+      grass.setColorAt(grassPlaced, tint);
+      grassPlaced++;
+    }
+
+    for (const [mesh, placed] of [
+      [trunks, treePlaced], [canopies, treePlaced], [upperCanopies, treePlaced],
+      [shrubs, shrubPlaced], [grass, grassPlaced]
+    ] as Array<[THREE.InstancedMesh, number]>) {
+      mesh.count = placed;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.receiveShadow = true;
+      mesh.castShadow = mesh === trunks || mesh === canopies || mesh === upperCanopies;
+      parent.add(mesh);
+    }
   }
 
   private bindPointer(): void {
