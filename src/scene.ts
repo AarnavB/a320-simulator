@@ -440,8 +440,8 @@ export class A320Scene {
   private worldOriginZ = 0;
   private worldOriginElevationM = 0;
   private cameraMode: CameraMode = "chase";
-  private orbitYaw = 0;
-  private orbitPitch = 0.17;
+  private orbitYaw = 0.16;
+  private orbitPitch = 0.40;
   private pointerDown = false;
   private lastPointer = { x: 0, y: 0 };
   private runwayHeadingDeg = 0;
@@ -1111,19 +1111,19 @@ export class A320Scene {
     const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0x6b7070, roughness: 0.96 });
     const paint = new THREE.MeshBasicMaterial({ color: 0xe9ece8 });
     const yellow = new THREE.MeshBasicMaterial({ color: 0xf3c84c });
-    const runway = new THREE.Mesh(new THREE.PlaneGeometry(240, 1800), runwayMaterial);
+    const runway = new THREE.Mesh(new THREE.PlaneGeometry(62, 1800), runwayMaterial);
     runway.rotation.x = -Math.PI / 2;
     runway.position.set(0, 0.12, -520);
     runway.receiveShadow = true;
     runwayLayer.add(runway);
 
-    for (const x of [-128, 128]) {
-      const shoulder = new THREE.Mesh(new THREE.PlaneGeometry(16, 1840), shoulderMaterial);
+    for (const x of [-37, 37]) {
+      const shoulder = new THREE.Mesh(new THREE.PlaneGeometry(10, 1840), shoulderMaterial);
       shoulder.rotation.x = -Math.PI / 2;
       shoulder.position.set(x, 0.07, -520);
       runwayLayer.add(shoulder);
       const edge = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.035, 1760), paint);
-      edge.position.set(x * 0.94, 0.19, -520);
+      edge.position.set(x * 0.82, 0.19, -520);
       runwayLayer.add(edge);
     }
 
@@ -1140,7 +1140,7 @@ export class A320Scene {
     centerDashes.instanceMatrix.needsUpdate = true;
     runwayLayer.add(centerDashes);
 
-    const threshold = new THREE.Mesh(new THREE.BoxGeometry(105, 0.04, 5), paint);
+    const threshold = new THREE.Mesh(new THREE.BoxGeometry(48, 0.04, 5), paint);
     threshold.position.set(0, 0.2, -1390);
     runwayLayer.add(threshold);
 
@@ -1152,7 +1152,7 @@ export class A320Scene {
     const runwayLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 8, 6), runwayLightMaterial, 40);
     let lightIndex = 0;
     for (const side of [-1, 1]) for (let z = -1370; z <= 310; z += 90) {
-      instance.position.set(side * 125, 0.42, z);
+      instance.position.set(side * 34, 0.42, z);
       instance.scale.setScalar(1);
       instance.updateMatrix();
       runwayLights.setMatrixAt(lightIndex++, instance.matrix);
@@ -1160,7 +1160,7 @@ export class A320Scene {
     runwayLights.count = lightIndex;
     runwayLights.instanceMatrix.needsUpdate = true;
     runwayLayer.add(runwayLights);
-    for (let x = -42; x <= 42; x += 14) {
+    for (let x = -24; x <= 24; x += 12) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.035, 1.8), paint);
       bar.position.set(x, 0.21, -1372);
       runwayLayer.add(bar);
@@ -1449,7 +1449,7 @@ export class A320Scene {
       const asphalt = new THREE.MeshPhysicalMaterial({
         color: 0x343e46, roughness: 0.92, metalness: 0.015, clearcoat: 0.08
       });
-      const runway = new THREE.Mesh(new THREE.PlaneGeometry(82, 1420), asphalt);
+      const runway = new THREE.Mesh(new THREE.PlaneGeometry(54, 1420), asphalt);
       runway.rotation.x = -Math.PI / 2;
       runway.position.set(0, 0.11, -360);
       runway.receiveShadow = true;
@@ -1459,7 +1459,7 @@ export class A320Scene {
       const edgeGeometry = new THREE.BoxGeometry(0.9, 0.035, 1380);
       for (const side of [-1, 1]) {
         const edge = new THREE.Mesh(edgeGeometry, markings);
-        edge.position.set(side * 37, 0.17, -360);
+        edge.position.set(side * 24, 0.17, -360);
         airportGroup.add(edge);
       }
       const dash = new THREE.InstancedMesh(
@@ -1500,7 +1500,7 @@ export class A320Scene {
       let index = 0;
       for (const side of [-1, 1]) {
         for (let z = -1040; z <= 340; z += 110) {
-          dummy.position.set(side * 49, 0.42, z);
+          dummy.position.set(side * 31, 0.42, z);
           dummy.updateMatrix();
           lights.setMatrixAt(index++, dummy.matrix);
         }
