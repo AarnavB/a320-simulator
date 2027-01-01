@@ -5,15 +5,17 @@
 The application is a static Vite site. The browser owns rendering, input, simulation and UI state; no backend or secret values are required.
 
 - `src/main.ts`: application shell, Flight Plan / Airports / Systems drawers, HUD, keyboard/gamepad input, Web Audio and speech-synthesis ATC cues.
-- `src/scene.ts`: Three.js scene, procedural aircraft/cockpit, displays, camera modes, raycast-interactive controls, local terrain mesh/tiles, airport beacons and atmospheric effects.
+- `src/scene.ts`: Three.js scene, procedural aircraft/cockpit, displays, airport buildings/ground facilities, instanced vegetation, camera modes, local terrain mesh/tiles, airport beacons and atmospheric effects.
+- `src/airport-data.worker.ts`: worker-side downloads and parsing for worldwide airport and runway CSV datasets.
 - `src/simulation.ts`: deterministic 120 Hz local-frame rigid-body model with body-axis translational velocity, angular rates, gravity resolution, provisional aerodynamic forces/moments, engine spool, flap/gear/spoiler effects, basic AP/A-THR assistance, IAS/TAS, stall/overspeed flags and simplified runway contact/touchdown gates.
-- `src/simulation.test.ts`: Vitest regression tests for fixed-step frame-rate independence, engine/thrust behaviour, parking-brake hold, reset behaviour, input clamping and airspeed outputs.
+- `src/simulation.test.ts`: Vitest regression tests for fixed-step frame-rate independence, engine/thrust behaviour, parking-brake hold, takeoff rotation, reset behaviour, input clamping and airspeed outputs.
+- `src/airports.test.ts`: airport code/name lookup, bounded search results and CSV quoting regression tests.
 - `src/airports.ts`: CSV parsing, airport/runway models, searchable worldwide airport directory, fallback airport list, great-circle distance and bearing helpers.
 - `src/style.css`: responsive glass-panel flight-deck interface and control styling.
 
 ## Data pipeline
 
-OurAirports airport and runway CSV data is fetched directly in the browser on demand. A built-in airport subset remains available while it loads or if the remote service fails. Airport selection is worldwide; visible airport markers are limited to the currently loaded local map area.
+OurAirports airport and runway CSV data is fetched on demand inside `src/airport-data.worker.ts`, so CSV parsing and record conversion do not block the render/simulation thread. The main thread receives the parsed airport/runway records and builds lowercase lookup indexes once. The airport datalist is deliberately bounded rather than creating one DOM option per worldwide airport. A built-in airport subset remains available while data loads or if the remote service fails. Visible airport markers are limited to the local tile window and capped to keep scene object counts bounded.
 
 The map uses the standard OpenStreetMap raster tile URL and retains visible contributor attribution. Elevation comes from AWS-hosted Terrarium RGB tiles and is decoded as metres by:
 
@@ -21,7 +23,7 @@ The map uses the standard OpenStreetMap raster tile URL and retains visible cont
 elevationM = R * 256 + G + B / 256 - 32768
 ```
 
-The renderer builds a local terrain grid and re-streams a 3×3 tile window as the aircraft crosses tile boundaries. It is a local Web Mercator approximation, not a full curved-Earth geospatial engine. OSM's public raster tile service is best-effort and has strict caching, attribution, referrer and no-bulk-prefetch rules; a production deployment with many users should use a compliant commercial/hosted tile provider or self-hosted service.
+The renderer requests map and elevation tiles at zoom 13 and builds a 3×3 airport-scale terrain window. Each tile is created immediately with deterministic procedural relief and vertex colours; OSM map imagery and Terrarium elevations then replace their respective fallback layers independently. Missing imagery does not erase relief, and missing elevation does not prevent a map-textured tile. Tile groups are keyed and retained while in-window; tiles leaving the window have their geometries, materials and textures explicitly disposed. Requests that complete after their tile is removed are ignored and returned textures disposed. The local coordinate system is a Web Mercator approximation, not a full curved-Earth geospatial engine. OSM's public raster tile service is best-effort and has strict caching, attribution, referrer and no-bulk-prefetch rules; a production deployment with many users should use a compliant commercial/hosted tile provider or self-hosted service.
 
 ## Flight model boundary
 
@@ -31,13 +33,13 @@ Ground handling is a deliberately simplified runway contact constraint with roll
 
 It is **not** an Airbus-validated six-degree-of-freedom model, Airbus fly-by-wire control law, certified engine deck, mass-and-balance model, certified flight computer, FMS, navigation/performance database or landing-performance tool. Autopilot and auto-thrust are simplified assistance modes. Do not use the simulation for flight training or real operations.
 
-Regression tests are in `src/simulation.test.ts`. Run them with `npm run test:run`; they cover deterministic stepping across render frame rates, engine/thrust behaviour, parking-brake hold, airport reset, input bounds and airspeed reporting. They do not constitute aerodynamic validation.
+Regression tests are in `src/simulation.test.ts` and `src/airports.test.ts`. Run them with `npm run test:run`; they cover deterministic stepping across render frame rates, engine/thrust behaviour, parking-brake hold, takeoff rotation, airport reset, input bounds, IAS/TAS reporting, airport search/indexing and CSV quoting. They do not constitute aerodynamic or visual validation.
 
 ## Cockpit and presentation
 
 The virtual cockpit is a procedural approximation. It includes display surfaces and interactive-looking FCU, MCDU, overhead, thrust, gear, flap and sidestick elements. Screen graphics are synthetic. Controls wired into the game alter the simplified simulator state; other physical-looking switches are visual or informational placeholders, not complete aircraft system implementations.
 
-Three.js provides physically-based materials, procedural noise-derived material maps, environment lighting, fog, shadows, aircraft exhaust/smoke particles and a planar runway reflection. ACES tone mapping is used for final output. This does not implement production-grade volumetric scattering, temporal motion blur, physically validated subsurface scattering or a full HDRI asset pipeline.
+Three.js provides physically based aircraft materials, environment lighting, distance fog, optional reduced-cost shadows, and exhaust particles. The airport scene builds a generic terminal, ATC tower, hangars, rescue station, apron, taxiway, stand markings, service vehicles and instanced vegetation using shared procedural geometry/materials. These are scenery props and are not exact airport terminal buildings or surveyed airport geometry. Rendering costs are bounded by a capped pixel ratio, disabled antialiasing/shadows on lower-power devices, cockpit canvas updates at 5 Hz, exhaust particles hidden at idle and refreshed at 12.5 Hz, a removed planar reflection pass, and tile-resource disposal. This still needs visual QA and GPU profiling on actual target devices; it does not implement production-grade volumetric scattering, temporal motion blur, physically validated subsurface scattering or a full HDRI asset pipeline.
 
 ## Audio / ATC
 
@@ -59,12 +61,12 @@ Vite emits static assets to `dist/`. GitHub Actions installs pinned npm 11.19.1,
 
 ## Known follow-on engineering work
 
-- Validate all TypeScript and Three.js API usage against the installed package versions and run a browser smoke suite on WebGL 2 desktop and mobile devices.
-- Add unit/integration tests for flight-model stability, energy conservation, stall recovery, takeoff/landing envelopes and deterministic frame-step behaviour.
+- Run a browser smoke suite and visual review on WebGL 2 desktop and mobile devices; profile actual frame time, GPU memory and tile-network behaviour.
+- Extend flight-model regression coverage to trim stability, energy trends, stall recovery, coordinated turns, crosswind, turbulence, and approach/landing envelopes.
 - Replace placeholder cockpit elements with an instrument-by-instrument systems model validated against licensed/approved references; add hydraulic, electrical, pneumatic, fuel, pressurisation, fire, anti-ice, APU, engine start, ECAM and failure logic.
 - Replace the local point-mass model with a validated 6-DoF rigid-body model with aero tables, trim, control surface dynamics, engine maps, gear/brakes, wind/turbulence and ground effect.
 - Add navigational procedures, navaids, airways, charts, performance calculations, weather, traffic and proper ATC only using licensed/maintained authoritative data.
-- Improve terrain tile caching, retries, LOD, airport surfaces/buildings, curved-Earth coordinates and rebase/large-world handling.
-- Profile memory/GPU use and move CSV parsing, terrain decoding and display updates off the main thread where useful.
+- Add network retries/backoff, improved terrain LOD, real airport footprint/elevation data, airport surface geometry, curved-Earth coordinates and world rebasing.
+- Move DEM pixel decoding off the main thread and add cancellation/priority scheduling for tile requests when flight speed is high.
 
 This repository is a simulator foundation, not an airline-grade or certified A320 simulator.
