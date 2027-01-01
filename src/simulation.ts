@@ -550,7 +550,7 @@ export class A320Simulation {
         yawGroundMoment += wheel.x * forceY - wheel.y * forceX;
 
         const contactTorque = -longitudinalForce * wheel.radius;
-        const brakeTorque = c.brakes * (wheel.nose ? 5_500 : 9_500);
+        const brakeTorque = c.brakes * (wheel.nose ? 11_000 : 20_000);
         const brakeDirection = Math.abs(wheelOmega) > 0.5
           ? Math.sign(wheelOmega)
           : Math.sign(contactTorque);
