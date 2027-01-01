@@ -7,6 +7,7 @@ import {
 } from "./world-model";
 import { generateTerrainChunkData, type TerrainChunkData } from "./terrain-data";
 import type { TerrainWorkerResponse } from "./terrain-protocol";
+import { A320_WHEEL_CONTACTS, toSceneWheelContact } from "./aircraft-contacts";
 import type { FlightControls, FlightState } from "./simulation";
 import {
   A320_FIN_STATIONS,
@@ -1196,13 +1197,7 @@ export class A320Scene {
     this.collisionMeshes.splice(0, this.collisionMeshes.length, ...meshInventory);
     this.aircraft.userData["collisionMeshes"] = this.collisionMeshes;
     this.aircraft.userData["colliderMeshCount"] = this.collisionMeshes.length;
-    this.aircraft.userData["groundContactLayout"] = [
-      { role: "nose", x: 0, y: -2.50, z: -12.2, radius: 0.40 },
-      { role: "main-left-forward", x: -5.5, y: -2.38, z: 4.1, radius: 0.52 },
-      { role: "main-left-aft", x: -5.5, y: -2.38, z: 5.2, radius: 0.52 },
-      { role: "main-right-forward", x: 5.5, y: -2.38, z: 4.1, radius: 0.52 },
-      { role: "main-right-aft", x: 5.5, y: -2.38, z: 5.2, radius: 0.52 }
-    ];
+    this.aircraft.userData["groundContactLayout"] = A320_WHEEL_CONTACTS.map(toSceneWheelContact);
   }
 
   private buildCockpit(dark: THREE.Material, blue: THREE.Material, metal: THREE.Material): void {
