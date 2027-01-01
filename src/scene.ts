@@ -840,11 +840,12 @@ export class A320Scene {
   }
 
   private bindPointer(): void {
+    const listenerOptions = { signal: this.eventAbort.signal };
     this.canvas.addEventListener("pointerdown", e => {
       this.pointerDown = true;
       this.lastPointer = { x: e.clientX, y: e.clientY };
       this.canvas.setPointerCapture(e.pointerId);
-    });
+    }, listenerOptions);
     this.canvas.addEventListener("pointermove", e => {
       if (!this.pointerDown || this.cameraMode === "cockpit") return;
       const dx = e.clientX - this.lastPointer.x;
@@ -852,16 +853,20 @@ export class A320Scene {
       this.orbitYaw -= dx * 0.004;
       this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + dy * 0.003, -0.15, 0.85);
       this.lastPointer = { x: e.clientX, y: e.clientY };
-    });
+    }, listenerOptions);
     this.canvas.addEventListener("pointerup", e => {
       this.pointerDown = false;
       const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       this.raycaster.setFromCamera(this.pointer, this.camera);
       const hits = this.raycaster.intersectObjects(this.clickable, true);
       const target = hits.find((h: THREE.Intersection) => h.object.userData.action)?.object;
       if (target?.userData.action && this.actionHandler) this.actionHandler(String(target.userData.action));
-    });
+    }, listenerOptions);
+    this.canvas.addEventListener("pointercancel", () => {
+      this.pointerDown = false;
+    }, listenerOptions);
   }
 
   onCockpitAction(handler: ActionHandler): void { this.actionHandler = handler; }
@@ -1055,15 +1060,22 @@ export class A320Scene {
   }
 
   private addAirportMarkers(airports: Airport[], origin: Airport): void {
-    const cosLat = Math.cos(origin.latitude * Math.PI / 180);
+    const cosLat = Math.max(0.08, Math.cos(origin.latitude * Math.PI / 180));
+    const maxLatitudeDelta = (this.tileWidthM * 1.4) / 110540;
+    const maxLongitudeDelta = (this.tileWidthM * 1.4) / (111320 * cosLat);
+    let added = 0;
+
     for (const airport of airports) {
       if (airport.ident === origin.ident) continue;
+      if (Math.abs(airport.latitude - origin.latitude) > maxLatitudeDelta) continue;
+      if (Math.abs(airport.longitude - origin.longitude) > maxLongitudeDelta) continue;
+
       const east = (airport.longitude - origin.longitude) * 111320 * cosLat;
       const north = (airport.latitude - origin.latitude) * 110540;
-      if (Math.abs(east) > this.tileWidthM * 1.4 || Math.abs(north) > this.tileWidthM * 1.4) continue;
       const marker = this.makeAirportLabel(airport, east, -north);
       marker.scale.setScalar(0.85);
       this.airportLayer.add(marker);
+      if (++added >= 24) break;
     }
   }
 
@@ -1170,7 +1182,7 @@ export class A320Scene {
         ctx.strokeStyle = "#f0e7bf"; ctx.beginPath(); ctx.moveTo(30, h * 0.53); ctx.lineTo(w - 30, h * 0.53); ctx.stroke();
         ctx.fillStyle = "#fff";
         ctx.font = "bold 44px monospace";
-        ctx.fillText(`${Math.round(state.speedMps * 1.94384)}`, 24, 110);
+        ctx.fillText(`${Math.round(state.indicatedAirspeedKt)}`, 24, 110);
         ctx.fillText(`${Math.round(state.altitudeM * 3.28084)}`, w - 150, 110);
         ctx.font = "20px monospace";
         ctx.fillText("SPD  ALT", 24, 135);
