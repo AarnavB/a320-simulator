@@ -648,7 +648,7 @@ function boot(): void {
   routeSummary();
   toggleState("engine-start-status", false);
   void world.setOrigin(departure, airports.airports, runwayHeading);
-  atc.say("Flight deck powered. Select flight plan and start the engines when ready.");
+  atc.say("Flight deck powered. Parking brake set. Release it with B or the PARK BRAKE control before taxi. Start the engines when ready.");
   requestAnimationFrame(frame);
   void airports.load(message => {
     toast(message);
