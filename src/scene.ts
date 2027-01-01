@@ -129,12 +129,12 @@ function makeOceanMaterial(): THREE.MeshPhysicalMaterial {
     clearcoat: 1, clearcoatRoughness: 0.11,
     envMapIntensity: 1.65
   });
-  const oceanUniforms = { uOceanTime: { value: 0 } };
+  const oceanUniforms = { uOceanTime: { value: 0 }, uOceanAmplitude: { value: 1 } };
   material.onBeforeCompile = shader => {
     shader.uniforms["uOceanTime"] = oceanUniforms.uOceanTime;
     shader.vertexShader = shader.vertexShader.replace(
       "#include <common>",
-      "#include <common>\nuniform float uOceanTime;"
+      "#include <common>\nuniform float uOceanTime;\nuniform float uOceanAmplitude;"
     );
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
@@ -143,7 +143,7 @@ function makeOceanMaterial(): THREE.MeshPhysicalMaterial {
       float waveA = sin(dot(oceanWorld, vec2(0.0041, 0.0022)) + uOceanTime * 0.78) * 0.62;
       float waveB = sin(dot(oceanWorld, vec2(-0.0018, 0.0054)) - uOceanTime * 0.53) * 0.34;
       float waveC = sin(dot(oceanWorld, vec2(0.0091, -0.0068)) + uOceanTime * 1.21) * 0.12;
-      transformed.y += waveA + waveB + waveC;`
+      transformed.y += (waveA + waveB + waveC) * uOceanAmplitude;`
     );
   };
   material.customProgramCacheKey = () => "a320-ocean-spectrum-v1";
@@ -2042,8 +2042,14 @@ export class A320Scene {
       entry.light.intensity = THREE.MathUtils.lerp(entry.day, entry.night, 1 - daylight);
     }
     for (const material of this.oceanMaterials) {
-      const uniforms = material.userData["oceanUniforms"] as { uOceanTime: { value: number } } | undefined;
-      if (uniforms) uniforms.uOceanTime.value = this.elapsedSeconds;
+      const uniforms = material.userData["oceanUniforms"] as {
+        uOceanTime: { value: number };
+        uOceanAmplitude: { value: number };
+      } | undefined;
+      if (uniforms) {
+        uniforms.uOceanTime.value = this.elapsedSeconds;
+        uniforms.uOceanAmplitude.value = 1 + this.rainStrength * 1.55 + this.snowStrength * 0.12;
+      }
     }
     this.rainLines.visible = this.rainStrength > 0.015;
     (this.rainLines.material as THREE.LineBasicMaterial).opacity = 0.34 * this.rainStrength;
