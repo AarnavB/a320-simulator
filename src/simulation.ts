@@ -531,7 +531,7 @@ export class A320Simulation {
     // angle of attack approaches the provisional stall boundary. Stall detection
     // remains active; this is not an Airbus normal-law implementation.
     const alphaDeg = alpha * DEGREES_PER_RADIAN;
-    const alphaProtection = 1 - 0.9 * smoothstep(alphaDeg, 13, 17);
+    const alphaProtection = 1 - 0.98 * smoothstep(alphaDeg, 9, 13);
     const pitchControlAuthority = (s.onGround ? rotationBlend : 1) * alphaProtection;
     const pitchMomentCoefficient =
       -0.85 * (alpha - alphaZeroLiftRad) -
