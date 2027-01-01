@@ -578,9 +578,9 @@ export class A320Simulation {
 
     // Enforce a runway contact constraint until the takeoff criteria are met.
     let nedVelocity = bodyToNed(velocity, nextPhi, nextTheta, nextPsi);
-    const groundSpeedMps = Math.hypot(nedVelocity.north, nedVelocity.east);
     const weightN = this.config.massKg * G;
     const liftWorldN = liftN * Math.cos(nextPhi) + thrustN * Math.sin(nextTheta);
+    let justTookOff = false;
 
     if (s.onGround) {
       constrainGroundVerticalVelocity(velocity, nextPhi, nextTheta);
@@ -594,6 +594,7 @@ export class A320Simulation {
 
       if (takeoffReady) {
         s.onGround = false;
+        justTookOff = true;
       } else {
         s.altitudeM = this.groundElevationM + GROUND_CLEARANCE_M;
       }
@@ -604,7 +605,10 @@ export class A320Simulation {
       s.north += nedVelocity.north * dt;
       s.altitudeM -= nedVelocity.down * dt;
 
-      if (s.altitudeM <= this.groundElevationM + GROUND_CLEARANCE_M) {
+      // The rotation step begins at runway height with zero vertical velocity.
+      // Do not immediately process that same height as a touchdown; allow the next
+      // integration step to accelerate upward under lift before testing ground contact.
+      if (!justTookOff && s.altitudeM <= this.groundElevationM + GROUND_CLEARANCE_M) {
         const sinkRateMps = Math.max(0, nedVelocity.down);
         const unsafeLanding =
           !c.gearDown ||
