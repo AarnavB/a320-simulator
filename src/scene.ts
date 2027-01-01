@@ -413,7 +413,7 @@ export class A320Scene {
     skyUniforms["rayleigh"].value = 2.7;
     skyUniforms["mieCoefficient"].value = 0.006;
     skyUniforms["mieDirectionalG"].value = 0.84;
-    skyUniforms["sunPosition"].value.copy(sunDirection);
+    skyUniforms["sunPosition"].value.copy(this.sunDirection);
     this.scene.add(sky);
 
     // Ray-marched cloud and low-level vapour layer. The adaptive step count is
