@@ -1915,7 +1915,17 @@ export class A320Scene {
         axis: "x" | "z"; x: number; z: number; lane: number;
         speed: number; direction: number; min: number; max: number;
       }> = [];
-      for (let i = 0; i < carCount; i++) {
+      const routeIsClear = (axis: "x" | "z", fixed: number): boolean => {
+        for (let step = 0; step <= 18; step++) {
+          const along = tileMinX + (step / 18) * WORLD_TILE_METERS;
+          const across = tileMinZ + (step / 18) * WORLD_TILE_METERS;
+          const x = axis === "x" ? along : fixed;
+          const z = axis === "x" ? fixed : across;
+          if (isRunwayProtectionArea(x, z)) return false;
+        }
+        return true;
+      };
+      for (let i = 0; i < carCount * 2 && vehicles.length < carCount; i++) {
         const axis: "x" | "z" = random() > 0.48 ? "x" : "z";
         const lane = random() > 0.5 ? 3.1 : -3.1;
         const direction = random() > 0.5 ? 1 : -1;
@@ -1924,14 +1934,16 @@ export class A320Scene {
             (axis === "x" ? hubPosition.z : hubPosition.x)) / spacing
         ) + Math.floor(random() * 5 - 2);
         if (axis === "x") {
-          const z = hubPosition.z + Math.round(roadIndex) * spacing + lane;
+          const z = hubPosition.z + roadIndex * spacing + lane;
+          if (!routeIsClear(axis, z)) continue;
           vehicles.push({
             axis, x: tileMinX + 150 + random() * (WORLD_TILE_METERS - 300),
             z, lane, speed: 7.5 + random() * 9.5, direction,
             min: tileMinX + 110, max: tileMaxX - 110
           });
         } else {
-          const x = hubPosition.x + Math.round(roadIndex) * spacing + lane;
+          const x = hubPosition.x + roadIndex * spacing + lane;
+          if (!routeIsClear(axis, x)) continue;
           vehicles.push({
             axis, x, z: tileMinZ + 150 + random() * (WORLD_TILE_METERS - 300),
             lane, speed: 7 + random() * 8.5, direction,
@@ -1939,6 +1951,7 @@ export class A320Scene {
           });
         }
       }
+      cars.count = vehicles.length;
       const traffic = { mesh: cars, vehicles, tileOriginX, tileOriginZ, group };
       this.trafficRecords.push(traffic);
       group.add(cars);
