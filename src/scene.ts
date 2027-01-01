@@ -1597,7 +1597,8 @@ export class A320Scene {
     group: THREE.Group,
     tileX: number,
     tileZ: number,
-    hub: Airport
+    hub: Airport,
+    segments: number
   ): void {
     const tileOriginX = tileX * WORLD_TILE_METERS;
     const tileOriginZ = tileZ * WORLD_TILE_METERS;
@@ -1664,8 +1665,9 @@ export class A320Scene {
     }
 
     const density = THREE.MathUtils.clamp(1.08 - cityDistance / 24000, 0.12, 1);
+    const lodScale = segments <= 8 ? 0.10 : segments <= 12 ? 0.24 : segments <= 24 ? 0.54 : 1;
     const buildingBase = cityDistance < 8500 ? (this.highQuality ? 92 : 58) : cityDistance < 16500 ? 34 : 10;
-    const buildingCount = Math.max(0, Math.round(buildingBase * density));
+    const buildingCount = Math.max(0, Math.round(buildingBase * density * lodScale));
     if (buildingCount > 0) {
       const windows = makeWindowTexture();
       const buildingMaterial = sharedMaterial("world-city-building-material", () =>
@@ -1736,7 +1738,8 @@ export class A320Scene {
       group.add(buildings, roofs);
     }
 
-    const lampCount = cityDistance < 14500 ? Math.min(24, Math.max(6, Math.floor(density * 22))) : 0;
+    const lampCount = cityDistance < 14500 && segments >= 16
+      ? Math.min(24, Math.max(4, Math.floor(density * 22 * lodScale))) : 0;
     const lampPoleMaterial = sharedMaterial("world-lamp-pole-material", () =>
       new THREE.MeshStandardMaterial({ color: 0x3f4c53, metalness: 0.7, roughness: 0.38 })
     );
@@ -1778,7 +1781,8 @@ export class A320Scene {
     lamps.castShadow = false;
     group.add(lampPole, lamps);
 
-    const carCount = cityDistance < 15000 ? Math.max(0, Math.round((this.highQuality ? 7 : 3) * density)) : 0;
+    const carCount = cityDistance < 12000 && segments >= 24
+      ? Math.max(0, Math.round((this.highQuality ? 7 : 3) * density * lodScale)) : 0;
     if (carCount > 0) {
       const carMaterial = sharedMaterial("world-traffic-material", () =>
         new THREE.MeshStandardMaterial({
@@ -2121,7 +2125,7 @@ export class A320Scene {
       }
     }
 
-    this.buildWorldTileInfrastructure(group, tileX, tileZ, nearestAirport);
+    this.buildWorldTileInfrastructure(group, tileX, tileZ, nearestAirport, segments);
     if (segments >= 12) this.buildWorldTileVegetation(group, tileX, tileZ, nearestDistance, segments);
     this.terrainLayer.add(group);
     this.tileGroups.set(key, group);
@@ -2214,9 +2218,7 @@ export class A320Scene {
     this.terrainFrustum.setFromProjectionMatrix(this.terrainProjection);
 
     const screenSamples: Array<[number, number]> = [
-      [-1, -1], [0, -1], [1, -1],
-      [-1, 0],  [0, 0],  [1, 0],
-      [-1, 1],  [0, 1],  [1, 1]
+      [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]
     ];
     const groundPoints: THREE.Vector3[] = [];
     for (const [x, y] of screenSamples) {
@@ -2281,6 +2283,9 @@ export class A320Scene {
     this.desiredTerrainLevels.clear();
     const inFlight = new Set<string>();
     for (const candidate of this.terrainJobs.values()) inFlight.add(candidate.key);
+    // Rebuild the small pending list from the latest visible set. This prevents
+    // repeated stream passes from accumulating duplicate chunk jobs.
+    this.pendingTerrainTiles.length = 0;
 
     for (const candidate of desiredCandidates) {
       this.desiredTerrainTiles.add(candidate.key);
@@ -2300,12 +2305,7 @@ export class A320Scene {
     for (const [key, group] of [...this.tileGroups]) {
       if (!this.desiredTerrainTiles.has(key)) this.evictWorldTile(key, group);
     }
-    this.pendingTerrainTiles = this.pendingTerrainTiles
-      .filter(candidate => this.desiredTerrainTiles.has(candidate.key) &&
-        this.desiredTerrainLevels.get(candidate.key) === candidate.segments &&
-        !this.tileGroups.has(candidate.key))
-      .sort((a, b) => a.distance - b.distance);
-  }
+remove redundant pending queue filter  }
 
   private processTerrainWork(now: number): void {
     // Only attach one finished tile every ~24 ms. Geometry generation itself
