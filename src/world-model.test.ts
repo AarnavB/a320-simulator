@@ -32,6 +32,17 @@ describe("terrain chunk topology", () => {
     expect(data.positions.every(Number.isFinite)).toBe(true);
   });
 
+  it("shares identical sampled heights along adjacent tile edges", () => {
+    const left = generateTerrainChunkData(3000, 3000, 6000, 8);
+    const right = generateTerrainChunkData(9000, 3000, 6000, 8);
+    const stride = 9;
+    for (let row = 0; row <= 8; row++) {
+      const leftEdge = (row * stride + 8) * 3 + 1;
+      const rightEdge = (row * stride) * 3 + 1;
+      expect(left.positions[leftEdge]).toBe(right.positions[rightEdge]);
+    }
+  });
+
   it("is deterministic for the same tile and LOD", () => {
     const first = generateTerrainChunkData(0, 0, 6000, 4);
     const second = generateTerrainChunkData(0, 0, 6000, 4);
