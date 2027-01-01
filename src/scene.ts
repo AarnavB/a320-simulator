@@ -2072,6 +2072,7 @@ export class A320Scene {
       })
     );
     const terrain = new THREE.Mesh(geometry, terrainMaterial);
+    terrain.position.set(WORLD_TILE_METERS * 0.5, 0, WORLD_TILE_METERS * 0.5);
     terrain.name = `Terrain LOD ${segments}`;
     terrain.receiveShadow = true;
     terrain.castShadow = false;
@@ -2085,6 +2086,7 @@ export class A320Scene {
         new THREE.MeshStandardMaterial({ color: 0x55664e, roughness: 1, side: THREE.DoubleSide })
       )
     );
+    skirt.position.set(WORLD_TILE_METERS * 0.5, 0, WORLD_TILE_METERS * 0.5);
     skirt.name = "Terrain LOD seam skirt";
     skirt.castShadow = false;
     skirt.receiveShadow = false;
@@ -2098,6 +2100,7 @@ export class A320Scene {
       const waterMaterial = sharedMaterial("world-ocean-material", () => makeOceanMaterial());
       this.oceanMaterials.add(waterMaterial as THREE.MeshPhysicalMaterial);
       const water = new THREE.Mesh(waterGeometry, waterMaterial);
+      water.position.set(WORLD_TILE_METERS * 0.5, 0, WORLD_TILE_METERS * 0.5);
       water.name = "Aurelia sea, lakes and river";
       water.frustumCulled = true;
       water.receiveShadow = false;
@@ -2331,15 +2334,15 @@ export class A320Scene {
         this.terrainWorkerBusy = true;
         this.terrainWorker.postMessage({
           jobId,
-          tileEast: candidate.tileX * WORLD_TILE_METERS,
-          tileSouth: candidate.tileZ * WORLD_TILE_METERS,
+          tileEast: candidate.tileX * WORLD_TILE_METERS + WORLD_TILE_METERS * 0.5,
+          tileSouth: candidate.tileZ * WORLD_TILE_METERS + WORLD_TILE_METERS * 0.5,
           tileMeters: WORLD_TILE_METERS,
           segments: candidate.segments
         });
       } else {
         const data = generateTerrainChunkData(
-          candidate.tileX * WORLD_TILE_METERS,
-          candidate.tileZ * WORLD_TILE_METERS,
+          candidate.tileX * WORLD_TILE_METERS + WORLD_TILE_METERS * 0.5,
+          candidate.tileZ * WORLD_TILE_METERS + WORLD_TILE_METERS * 0.5,
           WORLD_TILE_METERS,
           candidate.segments
         );
