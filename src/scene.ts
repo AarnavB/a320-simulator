@@ -1175,7 +1175,16 @@ export class A320Scene {
       this.aircraft.add(light);
       this.landingLights.push(light);
     }
+    // Keep a complete triangle-mesh inventory for future broad/narrow-phase
+    // collision integration, including movable panels, landing gear and cabin.
+    const meshInventory = new Set(this.collisionMeshes);
+    this.aircraft.traverse(object => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh) meshInventory.add(mesh);
+    });
+    this.collisionMeshes.splice(0, this.collisionMeshes.length, ...meshInventory);
     this.aircraft.userData["collisionMeshes"] = this.collisionMeshes;
+    this.aircraft.userData["colliderMeshCount"] = this.collisionMeshes.length;
     this.aircraft.userData["groundContactLayout"] = [
       { role: "nose", x: 0, y: -2.50, z: -12.2, radius: 0.40 },
       { role: "main-left-forward", x: -5.5, y: -2.38, z: 4.1, radius: 0.52 },
@@ -3158,7 +3167,7 @@ export class A320Scene {
     }
 
     const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
-    for (const fan of this.engineFans) fan.rotation.z += step * (18 + n1 * 155);
+    for (const fan of this.engineFans) fan.rotation.z += step * n1 * 185;
 
     const beaconBlink = controls.beaconOn && Math.sin(state.flightTime * Math.PI * 3.6) > -0.25;
     const beaconIntensity = beaconBlink ? 1.7 : 0.025;
@@ -3209,25 +3218,67 @@ export class A320Scene {
       ctx.font = "bold 24px monospace";
       ctx.fillText(screen.kind === "ECAM" ? "ECAM  ENG" : screen.kind === "PFD" ? "PFD" : "NAV DISPLAY", 18, 30);
       if (screen.kind === "PFD") {
-        ctx.strokeStyle = "#53bfe8"; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(20, h * 0.53); ctx.lineTo(w - 20, h * 0.53); ctx.stroke();
-        ctx.fillStyle = "#1b5578"; ctx.fillRect(12, 60, w - 24, h * 0.42);
-        ctx.fillStyle = "#9b7947"; ctx.fillRect(12, h * 0.53, w - 24, h * 0.4);
-        ctx.strokeStyle = "#f0e7bf"; ctx.beginPath(); ctx.moveTo(30, h * 0.53); ctx.lineTo(w - 30, h * 0.53); ctx.stroke();
+        // Compact attitude indicator with a pitch ladder and a bank-rotated
+        // horizon, plus live airspeed/altitude readouts.
+        const centreX = w * 0.50;
+        const centreY = h * 0.54;
+        const pitchOffset = THREE.MathUtils.clamp(state.pitchDeg * 4.2, -90, 90);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(74, 48, w - 148, h - 98);
+        ctx.clip();
+        ctx.translate(centreX, centreY + pitchOffset);
+        ctx.rotate(-THREE.MathUtils.degToRad(state.bankDeg));
+        ctx.fillStyle = "#1b5578";
+        ctx.fillRect(-w, -h * 2, w * 2, h * 2);
+        ctx.fillStyle = "#9b7947";
+        ctx.fillRect(-w, 0, w * 2, h * 2);
+        ctx.strokeStyle = "#f0e7bf";
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(w, 0); ctx.stroke();
+        ctx.strokeStyle = "rgba(240,231,191,.72)";
+        ctx.lineWidth = 2;
+        for (let pitch = -30; pitch <= 30; pitch += 10) {
+          if (pitch === 0) continue;
+          const y = -pitch * 4.2;
+          ctx.beginPath(); ctx.moveTo(-68, y); ctx.lineTo(68, y); ctx.stroke();
+          ctx.font = "14px monospace";
+          ctx.fillStyle = "#f0e7bf";
+          ctx.fillText(String(Math.abs(pitch)), -92, y + 5);
+          ctx.fillText(String(Math.abs(pitch)), 74, y + 5);
+        }
+        ctx.restore();
+        ctx.strokeStyle = "#f4d46c";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(centreX - 64, centreY); ctx.lineTo(centreX - 22, centreY);
+        ctx.moveTo(centreX + 22, centreY); ctx.lineTo(centreX + 64, centreY);
+        ctx.stroke();
         ctx.fillStyle = "#fff";
-        ctx.font = "bold 44px monospace";
-        ctx.fillText(`${Math.round(state.indicatedAirspeedKt)}`, 24, 110);
-        ctx.fillText(`${Math.round(state.altitudeM * 3.28084)}`, w - 150, 110);
-        ctx.font = "20px monospace";
-        ctx.fillText("SPD  ALT", 24, 135);
-        ctx.fillText(`HDG ${Math.round(state.headingDeg).toString().padStart(3, "0")}`, 24, h - 20);
+        ctx.font = "bold 36px monospace";
+        ctx.fillText(`${Math.round(state.indicatedAirspeedKt)}`, 18, 108);
+        ctx.fillText(`${Math.round(state.altitudeM * 3.28084)}`, w - 154, 108);
+        ctx.font = "16px monospace";
+        ctx.fillText("KTS", 20, 130);
+        ctx.fillText("ALT FT", w - 154, 130);
+        ctx.fillText(`HDG ${Math.round(state.headingDeg).toString().padStart(3, "0")}`, 20, h - 18);
       } else if (screen.kind === "ND") {
+        const cx = w * 0.5, cy = h * 0.58, radius = Math.min(w * 0.34, h * 0.36);
         ctx.strokeStyle = "#55cde4"; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(w / 2, h / 2 + 45, 120, Math.PI, Math.PI * 2); ctx.stroke();
-        ctx.strokeStyle = "#d5c45c"; ctx.beginPath(); ctx.moveTo(w / 2, h / 2 + 45); ctx.lineTo(w / 2, 80); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, radius * 0.66, Math.PI, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "rgba(85,205,228,.45)";
+        ctx.beginPath(); ctx.moveTo(cx - radius, cy); ctx.lineTo(cx + radius, cy); ctx.stroke();
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(-THREE.MathUtils.degToRad(state.headingDeg));
+        ctx.strokeStyle = "#d5c45c"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(0, radius * 0.72); ctx.lineTo(0, -radius * 0.72); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-14, -radius * 0.5); ctx.lineTo(0, -radius * 0.76); ctx.lineTo(14, -radius * 0.5); ctx.stroke();
+        ctx.restore();
         ctx.fillStyle = "#fff";
-        ctx.font = "30px monospace";
-        ctx.fillText(`${Math.round(state.headingDeg)}°`, 20, h - 26);
+        ctx.font = "bold 28px monospace";
+        ctx.fillText(`${Math.round(state.headingDeg).toString().padStart(3, "0")}°`, 18, h - 20);
       } else {
         ctx.fillStyle = "#ffc45c";
         ctx.font = "28px monospace";
