@@ -2095,6 +2095,21 @@ export class A320Scene {
       this.camera.lookAt(state.east, planeY + 1.6, -state.north);
     }
 
+    // Keep volumetric layers centred on the active view so long flights do not
+    // leave the sky/weather bubble behind at the airport origin.
+    this.cloudLayer.position.copy(this.camera.position);
+    this.updateWeatherParticles(_dt);
+    const sunScreenPosition = this.camera.position.clone()
+      .addScaledVector(this.sunDirection, 12000)
+      .project(this.camera);
+    this.godRayPass.uniforms["uSunScreen"].value.set(
+      sunScreenPosition.x * 0.5 + 0.5,
+      sunScreenPosition.y * 0.5 + 0.5
+    );
+    const sunVisible = sunScreenPosition.z > -1 && sunScreenPosition.z < 1 &&
+      Math.abs(sunScreenPosition.x) < 1.25 && Math.abs(sunScreenPosition.y) < 1.25;
+    if (!sunVisible) this.godRayPass.uniforms["uStrength"].value = 0;
+
     if (now - this.lastScreenUpdateMs >= 200) {
       this.updateScreens(state);
       this.lastScreenUpdateMs = now;
