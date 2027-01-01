@@ -101,6 +101,11 @@ const KNOTS_PER_MPS = 1.9438444924406;
 const METRES_PER_FOOT = 0.3048;
 const RADIANS_PER_DEGREE = Math.PI / 180;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
+
+function THREE_MATH_SMOOTHSTEP(value: number, min: number, max: number): number {
+  const t = clamp((value - min) / (max - min), 0, 1);
+  return t * t * (3 - 2 * t);
+}
 const GRAVITY_AT_SEA_LEVEL = 1.225;
 const GROUND_CLEARANCE_M = 1.2;
 
@@ -515,10 +520,12 @@ export class A320Simulation {
     const rHat = rates.r * this.config.wingSpanM / (2 * safeSpeed);
 
     const rollMomentCoefficient = -0.13 * beta - 0.52 * pHat + 0.085 * c.roll;
+    const rotationBlend = THREE_MATH_SMOOTHSTEP(airspeed, 58, 74);
+    const pitchControlAuthority = s.onGround ? rotationBlend : 1;
     const pitchMomentCoefficient =
       -0.85 * (alpha - alphaZeroLiftRad) -
       7.5 * qHat +
-      0.20 * c.pitch;
+      0.20 * c.pitch * pitchControlAuthority;
     const yawMomentCoefficient = 0.22 * beta - 0.36 * rHat + 0.06 * c.yaw;
 
     const rollMomentNm =
