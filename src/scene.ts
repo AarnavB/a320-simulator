@@ -6,18 +6,88 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { SSRPass } from "three/addons/postprocessing/SSRPass.js";
-import type { Airport } from "./airports";
+import { WORLD_AIRPORTS, WORLD_RUNWAYS, type Airport } from "./airports";
 import type { FlightState } from "./simulation";
 
 export type CameraMode = "chase" | "cockpit" | "tower";
 
 type ActionHandler = (action: string) => void;
 
-const TILE_ZOOM = 13;
-const TILE_SIZE = 256;
-const WORLD_METERS = 40075016.68557849;
-const TERRAIN_SEGMENTS = 72;
-const TILE_WINDOW_RADIUS = 1;
+const WORLD_TILE_METERS = 6000;
+const TERRAIN_SEGMENTS = 64;
+const WORLD_ANCHOR_LAT = 13.1986;
+const WORLD_ANCHOR_LON = 77.7066;
+const WORLD_COS_LAT = Math.cos(WORLD_ANCHOR_LAT * Math.PI / 180);
+const MAX_VISIBLE_WORLD_TILES = 220;
+const WATER_BODIES = [
+  { x: -42000, z: -52000, rx: 5200, rz: 7100, level: 746 },
+  { x: 36500, z: 42500, rx: 8400, rz: 5100, level: 708 },
+  { x: 96000, z: -78000, rx: 6200, rz: 4300, level: 660 },
+  { x: -86000, z: 105000, rx: 9400, rz: 6400, level: 724 },
+  { x: 70000, z: 122000, rx: 4300, rz: 7600, level: 690 }
+] as const;
+
+function worldPositionForAirport(airport: Airport): { x: number; z: number } {
+  return {
+    x: (airport.longitude - WORLD_ANCHOR_LON) * 111320 * WORLD_COS_LAT,
+    z: (WORLD_ANCHOR_LAT - airport.latitude) * 110540
+  };
+}
+
+function worldWaterLevel(x: number, z: number): number | null {
+  const westCoast = -132000 + Math.sin(z * 0.000022) * 13500 + Math.sin(z * 0.000071) * 3100;
+  const eastCoast = 178000 + Math.sin(z * 0.000017 + 1.3) * 11000;
+  if (x < westCoast || x > eastCoast) return 0;
+
+  for (const lake of WATER_BODIES) {
+    const nx = (x - lake.x) / lake.rx;
+    const nz = (z - lake.z) / lake.rz;
+    const edgeNoise = 1 + (deterministicNoise(x * 0.006, z * 0.006) - 0.5) * 0.11;
+    if (nx * nx + nz * nz < edgeNoise) return lake.level;
+  }
+
+  if (z > -190000 && z < 190000) {
+    const riverX = -47500 + Math.sin(z * 0.000019) * 17000 + Math.sin(z * 0.000052) * 3600;
+    const riverWidth = 180 + (Math.sin(z * 0.00013) + 1) * 70;
+    if (Math.abs(x - riverX) < riverWidth) return 660 + (z + 190000) * 0.00019;
+  }
+  return null;
+}
+
+function worldTerrainElevation(x: number, z: number): number {
+  const broad =
+    Math.sin(x * 0.000026) * 48 +
+    Math.cos(z * 0.000031) * 42 +
+    Math.sin((x + z) * 0.000018) * 28;
+  const ridges = (ridgedMultifractal(x * 0.000052 + 13.7, z * 0.000052 - 8.2) - 0.42) * 210;
+  const secondary = (ridgedMultifractal(x * 0.00016 - 5.1, z * 0.00016 + 17.4) - 0.40) * 48;
+  const spine = Math.exp(-Math.pow((x + 52000) / 24500, 2)) *
+    (ridgedMultifractal(x * 0.00011 + 9.1, z * 0.000085 - 2.4) - 0.28) * 350;
+  let elevation = 850 + broad + ridges + secondary + spine;
+
+  const westCoast = -132000 + Math.sin(z * 0.000022) * 13500 + Math.sin(z * 0.000071) * 3100;
+  const eastCoast = 178000 + Math.sin(z * 0.000017 + 1.3) * 11000;
+  if (x < westCoast + 11000) {
+    const blend = THREE.MathUtils.smoothstep(x, westCoast - 7500, westCoast + 11000);
+    elevation = THREE.MathUtils.lerp(0, elevation, blend);
+  } else if (x > eastCoast - 9000) {
+    const blend = 1 - THREE.MathUtils.smoothstep(x, eastCoast - 9000, eastCoast + 8000);
+    elevation = THREE.MathUtils.lerp(0, elevation, blend);
+  }
+
+  // Airfield aprons sit on a broad flattened plateau at their published
+  // procedural elevation; the surrounding terrain blends back in smoothly.
+  for (const airport of WORLD_AIRPORTS) {
+    const airportPosition = worldPositionForAirport(airport);
+    const distance = Math.hypot(x - airportPosition.x, z - airportPosition.z);
+    const blend = 1 - THREE.MathUtils.smoothstep(distance, 1250, 5200);
+    if (blend > 0) elevation = THREE.MathUtils.lerp(elevation, airport.elevationFt * 0.3048, blend);
+  }
+
+  const waterLevel = worldWaterLevel(x, z);
+  if (waterLevel !== null) elevation = waterLevel - 5.5;
+  return elevation;
+}
 
 function disposeObjectTree(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
@@ -89,30 +159,42 @@ function terrainHeight(east: number, south: number): number {
   return (broad + ridges + secondaryRidges + detail) * airportFlattening;
 }
 
-function makeOceanGeometry(terrain: THREE.BufferGeometry, airportElevationM: number): THREE.BufferGeometry | null {
+function makeWorldWaterGeometry(
+  terrain: THREE.BufferGeometry,
+  tileEast: number,
+  tileSouth: number
+): THREE.BufferGeometry | null {
   const terrainPositions = terrain.getAttribute("position") as THREE.BufferAttribute;
-  const terrainUv = terrain.getAttribute("uv") as THREE.BufferAttribute;
   const terrainIndex = terrain.getIndex();
   if (!terrainIndex) return null;
+  const waterLevels = new Float32Array(terrainPositions.count);
+  const isWater = new Uint8Array(terrainPositions.count);
   const positions = new Float32Array(terrainPositions.count * 3);
+  const uv = terrain.getAttribute("uv") as THREE.BufferAttribute;
   const uvs = new Float32Array(terrainPositions.count * 2);
   for (let i = 0; i < terrainPositions.count; i++) {
+    const x = tileEast + terrainPositions.getX(i);
+    const z = tileSouth + terrainPositions.getZ(i);
+    const level = worldWaterLevel(x, z);
+    if (level !== null) {
+      isWater[i] = 1;
+      waterLevels[i] = level;
+    }
     positions[i * 3] = terrainPositions.getX(i);
-    positions[i * 3 + 1] = airportElevationM;
+    positions[i * 3 + 1] = level ?? 0;
     positions[i * 3 + 2] = terrainPositions.getZ(i);
-    uvs[i * 2] = terrainUv.getX(i);
-    uvs[i * 2 + 1] = terrainUv.getY(i);
+    uvs[i * 2] = uv.getX(i);
+    uvs[i * 2 + 1] = uv.getY(i);
   }
   const indices: number[] = [];
   const source = terrainIndex.array;
-  const seaLevelThreshold = 1.4;
   for (let i = 0; i < source.length; i += 3) {
     const a = source[i], b = source[i + 1], c = source[i + 2];
-    if (
-      terrainPositions.getY(a) <= seaLevelThreshold &&
-      terrainPositions.getY(b) <= seaLevelThreshold &&
-      terrainPositions.getY(c) <= seaLevelThreshold
-    ) indices.push(a, b, c);
+    if (!isWater[a] || !isWater[b] || !isWater[c]) continue;
+    const minLevel = Math.min(waterLevels[a], waterLevels[b], waterLevels[c]);
+    const maxLevel = Math.max(waterLevels[a], waterLevels[b], waterLevels[c]);
+    if (maxLevel - minLevel > 8) continue;
+    indices.push(a, b, c);
   }
   if (indices.length < 3) return null;
   const water = new THREE.BufferGeometry();
@@ -154,30 +236,25 @@ function makeOceanMaterial(): THREE.MeshPhysicalMaterial {
 function makeProceduralTerrainGeometry(
   tileMeters: number,
   tileEast: number,
-  tileSouth: number,
-  airportElevationM: number
+  tileSouth: number
 ): THREE.BufferGeometry {
-  const geometry = new THREE.PlaneGeometry(
-    tileMeters,
-    tileMeters,
-    TERRAIN_SEGMENTS,
-    TERRAIN_SEGMENTS
-  );
+  const geometry = new THREE.PlaneGeometry(tileMeters, tileMeters, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
   geometry.rotateX(-Math.PI / 2);
-
   const positions = geometry.getAttribute("position") as THREE.BufferAttribute;
   const colors = new Float32Array(positions.count * 3);
   for (let i = 0; i < positions.count; i++) {
     const east = tileEast + positions.getX(i);
     const south = tileSouth + positions.getZ(i);
-    const height = terrainHeight(east, south);
-    positions.setY(i, airportElevationM + height);
-
-    const elevationTint = THREE.MathUtils.clamp((height + 24) / 65, 0, 1);
-    const noise = deterministicNoise(east * 0.035, south * 0.035) * 0.055;
-    colors[i * 3] = 0.20 + elevationTint * 0.14 + noise;
-    colors[i * 3 + 1] = 0.31 + elevationTint * 0.13 + noise;
-    colors[i * 3 + 2] = 0.17 + elevationTint * 0.08 + noise * 0.6;
+    const elevation = worldTerrainElevation(east, south);
+    positions.setY(i, elevation);
+    const wet = worldWaterLevel(east, south) !== null;
+    const slopeNoise = deterministicNoise(east * 0.002, south * 0.002);
+    const altitude = THREE.MathUtils.clamp((elevation - 650) / 700, 0, 1);
+    const rock = THREE.MathUtils.smoothstep(altitude + slopeNoise * 0.12, 0.54, 0.92);
+    const lowland = THREE.MathUtils.lerp(0.13, 0.23, slopeNoise);
+    colors[i * 3] = wet ? 0.13 : THREE.MathUtils.lerp(lowland, 0.31, rock);
+    colors[i * 3 + 1] = wet ? 0.24 : THREE.MathUtils.lerp(0.24 + slopeNoise * 0.04, 0.29, rock);
+    colors[i * 3 + 2] = wet ? 0.22 : THREE.MathUtils.lerp(0.11, 0.24, rock);
   }
   positions.needsUpdate = true;
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
