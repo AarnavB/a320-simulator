@@ -585,6 +585,7 @@ export class A320Scene {
     this.environmentScene.add(this.environmentSky);
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = this.pmremGenerator.fromScene(this.environmentScene, 0.04).texture;
+    this.renderer.shadowMap.needsUpdate = true;
 
     this.scene.add(this.terrainLayer, this.airportLayer, this.effectLayer);
     this.buildAircraft();
@@ -604,7 +605,7 @@ export class A320Scene {
     this.effectLayer.add(this.smoke);
 
     // GPU-updated rain streaks and snow flakes are simulated around the active camera.
-    const rainCount = this.highQuality ? 720 : 280;
+    const rainCount = this.highQuality ? 180 : 90;
     this.rainPositions = new Float32Array(rainCount * 2 * 3);
     this.rainSpeeds = new Float32Array(rainCount);
     const rainGeometry = new THREE.BufferGeometry();
@@ -628,7 +629,7 @@ export class A320Scene {
     this.rainLines.visible = false;
     this.weatherLayer.add(this.rainLines);
 
-    const snowCount = this.highQuality ? 520 : 180;
+    const snowCount = this.highQuality ? 160 : 72;
     this.snowPositions = new Float32Array(snowCount * 3);
     this.snowSpeeds = new Float32Array(snowCount);
     for (let i = 0; i < snowCount; i++) {
@@ -1837,9 +1838,14 @@ export class A320Scene {
     }
   }
 
-  private buildWorldTileVegetation(group: THREE.Group, tileX: number, tileZ: number, hubDistance: number): void {
+  private buildWorldTileVegetation(
+    group: THREE.Group, tileX: number, tileZ: number, hubDistance: number, segments: number
+  ): void {
     const random = this.makeTileRandom(tileX, tileZ, 991);
-    const count = hubDistance < 8500 ? (this.highQuality ? 20 : 13) : hubDistance < 19000 ? 28 : 34;
+    const lodScale = segments <= 12 ? 0.42 : segments <= 24 ? 0.72 : 1;
+    const count = Math.max(6, Math.round(
+      (hubDistance < 8500 ? (this.highQuality ? 20 : 13) : hubDistance < 19000 ? 28 : 34) * lodScale
+    ));
     const shrubsCount = Math.round(count * 1.2);
     const trunkMaterial = sharedMaterial("world-tree-trunk-material", () =>
       new THREE.MeshStandardMaterial({ color: 0x614832, roughness: 0.98 })
@@ -2016,6 +2022,10 @@ export class A320Scene {
     this.worldOriginElevationM = airport.elevationFt * 0.3048;
 
     this.tileGroups.clear();
+    this.desiredTerrainTiles.clear();
+    this.desiredTerrainLevels.clear();
+    this.pendingTerrainTiles.length = 0;
+    this.completedTerrainTiles.length = 0;
     this.trafficRecords.length = 0;
     this.oceanMaterials.clear();
     this.wetSurfaces.clear();
@@ -2135,12 +2145,12 @@ export class A320Scene {
     }
 
     let distance = 100;
-    for (let sample = 0; sample < 28 && distance <= this.camera.far; sample++) {
+    for (let sample = 0; sample < 22 && distance <= this.camera.far; sample++) {
       const clearance = clearanceAt(distance);
       if (clearance <= 0 && previousClearance > 0) {
         let low = previousDistance;
         let high = distance;
-        for (let refine = 0; refine < 6; refine++) {
+        for (let refine = 0; refine < 5; refine++) {
           const middle = (low + high) * 0.5;
           if (clearanceAt(middle) > 0) low = middle;
           else high = middle;
@@ -2165,7 +2175,7 @@ export class A320Scene {
     const x0 = tileX * WORLD_TILE_METERS;
     const z0 = tileZ * WORLD_TILE_METERS;
     const probes: Array<[number, number]> = [
-      [0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88], [0.5, 0.5]
+      [0.14, 0.14], [0.86, 0.86], [0.5, 0.5]
     ];
     for (const [u, v] of probes) {
       const targetX = x0 + u * WORLD_TILE_METERS;
@@ -2174,7 +2184,7 @@ export class A320Scene {
       const targetGround = water ?? worldTerrainElevation(targetX, targetZ);
       const targetY = targetGround - this.worldOriginElevationM + 12;
       let blocked = false;
-      for (const t of [0.38, 0.66]) {
+      for (const t of [0.52]) {
         const sampleX = lerp(this.camera.position.x, targetX, t);
         const sampleZ = lerp(this.camera.position.z, targetZ, t);
         const rayY = lerp(this.camera.position.y, targetY, t);
@@ -2419,7 +2429,6 @@ export class A320Scene {
     const daylight = THREE.MathUtils.smoothstep(sunElevation, -0.16, 0.24);
     const twilight = (1 - THREE.MathUtils.smoothstep(Math.abs(sunElevation), 0.04, 0.38)) *
       (1 - daylight) * 0.8;
-    this.sunLight.position.copy(this.sunDirection).multiplyScalar(1100);
     this.sunLight.color.setRGB(
       0.92 + daylight * 0.08,
       0.46 + daylight * 0.40,
@@ -2448,7 +2457,7 @@ export class A320Scene {
     environmentUniforms["turbidity"].value = this.skyMaterial.uniforms["turbidity"].value;
     environmentUniforms["rayleigh"].value = this.skyMaterial.uniforms["rayleigh"].value;
     environmentUniforms["mieCoefficient"].value = this.skyMaterial.uniforms["mieCoefficient"].value;
-    if (this.elapsedSeconds - this.lastEnvironmentBakeSeconds >= 75) {
+    if (this.elapsedSeconds - this.lastEnvironmentBakeSeconds >= 180) {
       const previousEnvironment = this.scene.environment;
       this.scene.environment = this.pmremGenerator.fromScene(this.environmentScene, 0.04).texture;
       previousEnvironment?.dispose();
@@ -2635,8 +2644,19 @@ export class A320Scene {
     this.cloudLayer.position.copy(this.camera.position);
     this.updateWeatherParticles(_dt);
 
-    this.updateTraffic(_dt);
+    this.updateTraffic(_dt, now);
     this.streamVisibleTerrain();
+    this.processTerrainWork(now);
+
+    if (now - this.lastShadowRefreshMs >= 1200) {
+      this.sunLight.target.position.copy(this.aircraft.position);
+      this.sunLight.position.copy(this.aircraft.position).addScaledVector(this.sunDirection, 900);
+      this.sunLight.target.updateMatrixWorld(true);
+      this.sunLight.updateMatrixWorld(true);
+      this.renderer.shadowMap.needsUpdate = true;
+      this.lastShadowRefreshMs = now;
+    }
+    this.updateAdaptiveQuality(now);
 
     if (now - this.lastScreenUpdateMs >= 200) {
       this.updateScreens(state);
@@ -2644,6 +2664,25 @@ export class A320Scene {
     }
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private updateAdaptiveQuality(now: number): void {
+    if (this.lastFrameTimestamp > 0) {
+      const frameTime = Math.min(80, Math.max(0, now - this.lastFrameTimestamp));
+      this.averageFrameMs = lerp(this.averageFrameMs, frameTime, 0.08);
+    }
+    this.lastFrameTimestamp = now;
+    if (now - this.lastQualityUpdateMs < 2400) return;
+    this.lastQualityUpdateMs = now;
+
+    let nextRatio = this.currentPixelRatio;
+    if (this.averageFrameMs > 22) nextRatio = Math.max(0.76, this.currentPixelRatio - 0.08);
+    else if (this.averageFrameMs < 14.5) nextRatio = Math.min(this.maxPixelRatio, this.currentPixelRatio + 0.03);
+    if (Math.abs(nextRatio - this.currentPixelRatio) >= 0.02) {
+      this.currentPixelRatio = nextRatio;
+      this.renderer.setPixelRatio(nextRatio);
+      this.resize();
+    }
   }
 
   private updateScreens(state: FlightState): void {
@@ -2706,11 +2745,18 @@ export class A320Scene {
     this.disposeGroupContents(this.airportLayer);
     this.trafficRecords.length = 0;
     this.tileGroups.clear();
+    this.desiredTerrainTiles.clear();
+    this.desiredTerrainLevels.clear();
+    this.pendingTerrainTiles.length = 0;
+    this.completedTerrainTiles.length = 0;
+    this.terrainJobs.clear();
+    this.terrainWorker?.terminate();
     this.oceanMaterials.clear();
     this.disposeGroupContents(this.effectLayer);
     this.disposeGroupContents(this.aircraft);
     this.scene.environment?.dispose();
     this.pmremGenerator.dispose();
+    disposeSharedWorldAssets();
     this.renderer.dispose();
   }
 }
