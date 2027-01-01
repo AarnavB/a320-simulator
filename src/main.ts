@@ -165,6 +165,9 @@ let lastAtc: Record<string, boolean> = {};
 let lastFrame = performance.now();
 let uiTime = 0;
 let toastTimer = 0;
+let airportSearchTimer = 0;
+let lastAudioUpdate = 0;
+let crashPresented = false;
 let searchFilter = "all";
 let shownAirports: Airport[] = [];
 const sim = new A320Simulation({ airportElevationM: departure.elevationFt * 0.3048, runwayHeadingDeg: 0 });
@@ -173,7 +176,10 @@ let atc: ATCController;
 
 function $(id: string): HTMLElement { return document.getElementById(id)!; }
 function input(id: string): HTMLInputElement { return $(id) as HTMLInputElement; }
-function text(id: string, value: string): void { $(id).textContent = value; }
+function text(id: string, value: string): void {
+  const node = $(id);
+  if (node.textContent !== value) node.textContent = value;
+}
 function toast(message: string): void {
   const node = $("toast");
   node.textContent = message;
@@ -188,6 +194,7 @@ function writeAtc(message: string): void {
   time.textContent = "TWR";
   p.append(time, document.createTextNode(message));
   log.append(p);
+  while (log.childElementCount > 12) log.firstElementChild?.remove();
   log.scrollTop = log.scrollHeight;
 }
 
@@ -205,9 +212,6 @@ function routeSummary(): void {
       ${i > 0 && i < route.length - 1 ? `<button class="remove-fix" data-remove-fix="${i - 1}">×</button>` : ""}
     </div>`).join("");
   text("route-status", `${departure.ident} → ${destination.ident}`);
-  document.querySelectorAll<HTMLElement>("[data-remove-fix]").forEach(el => el.addEventListener("click", () => {
-    waypoints.splice(Number(el.dataset.removeFix), 1); routeSummary();
-  }));
 }
 
 function escapeHtml(value: string): string {
@@ -239,14 +243,6 @@ function renderAirportResults(query = ""): void {
       <div class="airport-details"><strong>${escapeHtml(a.name)}</strong><small>${escapeHtml(a.municipality)} · ${escapeHtml(a.country)} · ${Math.round(a.elevationFt)} FT</small></div>
       <div class="airport-actions"><button data-set-dep="${escapeHtml(a.ident)}" title="Set departure">DEP</button><button data-set-dest="${escapeHtml(a.ident)}" title="Set destination">ARR</button></div>
     </div>`).join("") || `<div class="empty-state">No matching airports. Try an ICAO or city name.</div>`;
-  document.querySelectorAll<HTMLButtonElement>("[data-set-dep]").forEach(button => button.addEventListener("click", () => {
-    const airport = airports.find(button.dataset.setDep || "");
-    if (airport) { departure = airport; input("dep-input").value = airport.ident; refreshRunways().then(routeSummary); toast(`${airport.ident} selected as departure`); }
-  }));
-  document.querySelectorAll<HTMLButtonElement>("[data-set-dest]").forEach(button => button.addEventListener("click", () => {
-    const airport = airports.find(button.dataset.setDest || "");
-    if (airport) { destination = airport; input("dest-input").value = airport.ident; routeSummary(); toast(`${airport.ident} selected as destination`); }
-  }));
 }
 
 function renderDatalist(query = ""): void {
@@ -333,7 +329,8 @@ function toggleEngine(): void {
   }
   toggleState("engine-start-status", sim.controls.engineRunning);
   text("hud-engines", sim.controls.engineRunning ? "RUNNING" : "OFFLINE");
-  $("hud-engines").className = sim.controls.engineRunning ? "status-on" : "status-off";
+  const engineClass = sim.controls.engineRunning ? "status-on" : "status-off";
+  if ($("hud-engines").className !== engineClass) $("hud-engines").className = engineClass;
 }
 
 function onCockpitAction(action: string): void {
@@ -347,7 +344,10 @@ function onCockpitAction(action: string): void {
   } else if (action === "thrust") {
     if (!sim.controls.engineRunning) toggleEngine();
     sim.controls.thrust = Math.min(1, sim.controls.thrust + 0.05);
-    input("thrust-slider").value = String(Math.round(sim.controls.thrust * 100));
+    const thrustSlider = input("thrust-slider");
+  if (document.activeElement !== thrustSlider) {
+    thrustSlider.value = String(Math.round(sim.controls.thrust * 100));
+  }
   } else if (action === "sidestick") {
     toast("Sidestick flight-control input is available from W/A/S/D or your joystick.");
   } else if (action === "gear") {
@@ -417,6 +417,7 @@ window.addEventListener("keydown", e => handleKeys(e, true));
 window.addEventListener("keyup", e => handleKeys(e, false));
 
 function setPaused(value: boolean): void {
+  if (paused === value) return;
   paused = value;
   $("paused-overlay").classList.toggle("hidden", !paused);
   $("pause-button").classList.toggle("selected", paused);
@@ -454,14 +455,17 @@ function updateHud(): void {
   text("hud-engines", sim.controls.engineRunning ? "RUNNING" : "OFFLINE");
   $("hud-engines").className = sim.controls.engineRunning ? "status-on" : "status-off";
   text("sim-state", s.crash ? "CRASHED" : s.onGround ? sim.speedKt > 1 ? "TAXI / TAKEOFF" : "PARKED" : "AIRBORNE");
-  $("sim-state").classList.toggle("airborne", !s.onGround);
+  const simState = $("sim-state");
+  if (simState.classList.contains("airborne") === s.onGround) simState.classList.toggle("airborne", !s.onGround);
   let warning = "ALL SYSTEMS NOMINAL";
   if (s.stalled) warning = "STALL · INCREASE AOA / CHECK SPEED";
   else if (s.overspeed) warning = "OVERSPEED · REDUCE THRUST";
   else if (!sim.controls.gearDown && s.radioAltitudeFt < 2500) warning = "GEAR UP · CHECK LANDING CONFIG";
   else if (s.radioAltitudeFt < 500 && !s.onGround) warning = "LOW ALTITUDE";
   text("warning-line", warning);
-  $("warning-line").classList.toggle("warning", warning !== "ALL SYSTEMS NOMINAL");
+  const warningLine = $("warning-line");
+  const warningActive = warning !== "ALL SYSTEMS NOMINAL";
+  if (warningLine.classList.contains("warning") !== warningActive) warningLine.classList.toggle("warning", warningActive);
   const total = Math.floor(s.flightTime);
   text("flight-clock", `${String(Math.floor(total / 3600)).padStart(2,"0")}:${String(Math.floor(total / 60) % 60).padStart(2,"0")}:${String(total % 60).padStart(2,"0")}`);
   input("thrust-slider").value = String(Math.round(sim.controls.thrust * 100));
@@ -509,13 +513,20 @@ function frame(now: number): void {
     sim.step(dt);
     updateATC();
   }
-  audio?.update(sim.state.engineN1);
+  if (now - lastAudioUpdate >= 100) {
+    audio?.update(sim.state.engineN1);
+    lastAudioUpdate = now;
+  }
   world.update(sim.state, dt);
   uiTime += dt;
   if (uiTime > 0.1) { updateHud(); uiTime = 0; }
-  if (sim.state.crash) {
+  if (sim.state.crash && !crashPresented) {
+    crashPresented = true;
     $("crash-overlay").classList.remove("hidden");
     text("crash-reason", sim.state.crashReason);
+  } else if (!sim.state.crash && crashPresented) {
+    crashPresented = false;
+    $("crash-overlay").classList.add("hidden");
   }
 }
 
@@ -528,7 +539,40 @@ function bindUI(): void {
   $("add-waypoint").addEventListener("click", addWaypoint);
   input("waypoint-input").addEventListener("keydown", e => { if (e.key === "Enter") addWaypoint(); });
   $("load-plan").addEventListener("click", () => void applyFlightPlan(true));
-  $("airport-search").addEventListener("input", () => renderAirportResults(input("airport-search").value));
+  $("airport-search").addEventListener("input", () => {
+    window.clearTimeout(airportSearchTimer);
+    airportSearchTimer = window.setTimeout(() => {
+      renderAirportResults(input("airport-search").value);
+    }, 75);
+  });
+  $("airport-results").addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-set-dep], [data-set-dest]");
+    if (!button) return;
+    if (button.dataset.setDep) {
+      const airport = airports.find(button.dataset.setDep);
+      if (!airport) return;
+      departure = airport;
+      input("dep-input").value = airport.ident;
+      void refreshRunways().then(routeSummary);
+      toast(`${airport.ident} selected as departure`);
+    } else if (button.dataset.setDest) {
+      const airport = airports.find(button.dataset.setDest);
+      if (!airport) return;
+      destination = airport;
+      input("dest-input").value = airport.ident;
+      routeSummary();
+      toast(`${airport.ident} selected as destination`);
+    }
+  });
+  $("route-list").addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-remove-fix]");
+    if (!button) return;
+    const index = Number(button.dataset.removeFix);
+    if (Number.isInteger(index) && index >= 0 && index < waypoints.length) {
+      waypoints.splice(index, 1);
+      routeSummary();
+    }
+  });
   ["dep-input", "dest-input", "waypoint-input"].forEach(id => {
     input(id).addEventListener("input", () => renderDatalist(input(id).value));
   });
@@ -559,6 +603,7 @@ function bindUI(): void {
   $("pause-button").addEventListener("click", () => setPaused(!paused));
   $("resume-flight").addEventListener("click", () => setPaused(false));
   $("restart-flight").addEventListener("click", () => {
+    crashPresented = false;
     $("crash-overlay").classList.add("hidden");
     lastAtc = {};
     void applyFlightPlan(true);
