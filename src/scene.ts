@@ -306,7 +306,7 @@ export class A320Scene {
     if (this.highQuality) {
       const ssr = new SSRPass({
         renderer: this.renderer, scene: this.scene, camera: this.camera,
-        width: renderWidth, height: renderHeight
+        width: renderWidth, height: renderHeight, selects: null, groundReflector: null
       });
       ssr.blur = true;
       ssr.bouncing = false;
