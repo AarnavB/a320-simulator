@@ -7,7 +7,14 @@ export interface FuselageStation {
   centreY?: number;
 }
 
-export interface FuselageCutout {\n  zMin: number;\n  zMax: number;\n  angleMin: number;\n  angleMax: number;\n}\n\nexport interface LiftingSurfaceStation {
+export interface FuselageCutout {
+  zMin: number;
+  zMax: number;
+  angleMin: number;
+  angleMax: number;
+}
+
+export interface LiftingSurfaceStation {
   span: number;
   chord: number;
   leadingZ: number;
