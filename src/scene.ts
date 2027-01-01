@@ -7,7 +7,19 @@ import {
 } from "./world-model";
 import { generateTerrainChunkData, type TerrainChunkData } from "./terrain-data";
 import type { TerrainWorkerResponse } from "./terrain-protocol";
-import type { FlightState } from "./simulation";
+import type { FlightControls, FlightState } from "./simulation";
+import {
+  A320_FIN_STATIONS,
+  A320_FUSELAGE_STATIONS,
+  A320_TAILPLANE_STATIONS,
+  A320_WING_STATIONS,
+  createControlPanelGeometry,
+  createFuselageGeometry,
+  createLiftingSurfaceGeometry,
+  createVerticalControlPanelGeometry,
+  createVerticalFinGeometry,
+  surfacePointAtSpan
+} from "./aircraft-geometry";
 
 export type CameraMode = "chase" | "cockpit" | "tower";
 
@@ -366,7 +378,19 @@ export class A320Scene {
   private readonly clickable: THREE.Object3D[] = [];
   private readonly screenCanvases: Array<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; kind: string }> = [];
   private readonly engineGlow: THREE.Mesh[] = [];
+  private readonly engineFans: THREE.Group[] = [];
   private readonly wheelMeshes: THREE.Mesh[] = [];
+  private readonly movingSurfaces: Array<{
+    group: THREE.Group;
+    kind: "flap" | "slat" | "aileron" | "spoiler" | "elevator" | "rudder";
+    side: number;
+    baseZ: number;
+    baseY: number;
+  }> = [];
+  private readonly mainGearAssemblies: Array<{ group: THREE.Group; side: number }> = [];
+  private noseGearAssembly?: THREE.Group;
+  private readonly antiCollisionBeacons: THREE.Mesh[] = [];
+  private readonly collisionMeshes: THREE.Mesh[] = [];
   private readonly smoke: THREE.Points;
   private smokePositions: Float32Array;
   private actionHandler?: ActionHandler;
