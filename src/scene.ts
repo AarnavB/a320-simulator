@@ -1,5 +1,11 @@
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { SSRPass } from "three/addons/postprocessing/SSRPass.js";
 import type { Airport } from "./airports";
 import type { FlightState } from "./simulation";
 
@@ -148,10 +154,62 @@ function surfaceGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return geometry;
 }
 
+function makePbrSurfaceMaps(seed = 1): {
+  map: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const canvases = [document.createElement("canvas"), document.createElement("canvas"), document.createElement("canvas")];
+  for (const canvas of canvases) canvas.width = canvas.height = size;
+  const contexts = canvases.map(canvas => canvas.getContext("2d")!);
+  const images = contexts.map(context => context.createImageData(size, size));
+  const noise = (x: number, y: number): number => {
+    const value = Math.sin((x + seed) * 127.1 + (y - seed) * 311.7) * 43758.5453123;
+    return value - Math.floor(value);
+  };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    const grain = noise(x, y);
+    const broad = noise(Math.floor(x / 8), Math.floor(y / 8));
+    const aggregate = noise(Math.floor(x / 24), Math.floor(y / 24));
+    const seam = Math.pow(Math.max(0, Math.sin((x + noise(y, seed) * 5) * 0.22)), 22) * 10;
+    const shade = 104 + (grain - 0.5) * 22 + (broad - 0.5) * 16 + (aggregate - 0.5) * 12 - seam;
+    images[0].data[i] = shade * 0.94;
+    images[0].data[i + 1] = shade * 0.99;
+    images[0].data[i + 2] = shade * 1.04;
+    images[0].data[i + 3] = 255;
+    const rough = 202 + grain * 45 - broad * 10;
+    images[1].data[i] = images[1].data[i + 1] = images[1].data[i + 2] = rough;
+    images[1].data[i + 3] = 255;
+    images[2].data[i] = 128 + (noise(x + 1, y) - noise(x - 1, y)) * 58;
+    images[2].data[i + 1] = 128 + (noise(x, y + 1) - noise(x, y - 1)) * 58;
+    images[2].data[i + 2] = 244;
+    images[2].data[i + 3] = 255;
+  }
+  images.forEach((image, i) => contexts[i].putImageData(image, 0, 0));
+  const [map, roughness, normal] = canvases.map(canvas => new THREE.CanvasTexture(canvas));
+  map.colorSpace = THREE.SRGBColorSpace;
+  for (const texture of [map, roughness, normal]) {
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 4;
+  }
+  return { map, roughness, normal };
+}
+
 export class A320Scene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(65, 1, 0.1, 50000);
   readonly renderer: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
+  private readonly motionBlurPass: ShaderPass;
+  private readonly ssrPass?: SSRPass;
+  private readonly highQuality: boolean;
+  private readonly previousCameraPosition = new THREE.Vector3();
+  private readonly previousCameraQuaternion = new THREE.Quaternion();
+  private hasPreviousCamera = false;
   readonly aircraft = new THREE.Group();
   readonly airportLayer = new THREE.Group();
   readonly terrainLayer = new THREE.Group();
@@ -194,37 +252,40 @@ export class A320Scene {
       powerPreference: "high-performance"
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPowerDevice ? 1 : 1.35));
+    this.highQuality = !lowPowerDevice && navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
     this.renderer.shadowMap.enabled = !lowPowerDevice;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.scene.background = new THREE.Color(0x9bb7c9);
-    this.scene.fog = new THREE.Fog(0x9bb7c9, 6500, 24000);
+    this.scene.background = new THREE.Color(0x657b9a);
+    this.scene.fog = new THREE.Fog(0x657b9a, 7200, 26000);
 
-    const hemi = new THREE.HemisphereLight(0xdbeeff, 0x455048, 1.75);
+    const hemi = new THREE.HemisphereLight(0xb7cbe8, 0x252b40, 1.28);
     this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffefda, 3.0);
-    sun.position.set(-180, 320, 100);
+    // Match the low blue-hour sun to the sky's atmospheric-scattering direction.
+    const sunDirection = new THREE.Vector3(-0.88, 0.24, 0.40).normalize();
+    const sun = new THREE.DirectionalLight(0xffc9a8, 2.45);
+    sun.position.copy(sunDirection).multiplyScalar(1100);
     sun.castShadow = !lowPowerDevice;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(this.highQuality ? 2048 : 1024, this.highQuality ? 2048 : 1024);
     sun.shadow.camera.left = -500;
     sun.shadow.camera.right = 500;
     sun.shadow.camera.top = 500;
     sun.shadow.camera.bottom = -500;
-    sun.shadow.bias = -0.00015;
+    sun.shadow.radius = 4;
+    sun.shadow.bias = -0.00012;
     this.scene.add(sun);
     this.scene.add(sun.target);
 
     const sky = new Sky();
     sky.scale.setScalar(450000);
     const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
-    skyUniforms["turbidity"].value = 7.5;
-    skyUniforms["rayleigh"].value = 2.2;
-    skyUniforms["mieCoefficient"].value = 0.0045;
-    skyUniforms["mieDirectionalG"].value = 0.82;
-    const sunPosition = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(78), THREE.MathUtils.degToRad(205));
-    skyUniforms["sunPosition"].value.copy(sunPosition);
+    skyUniforms["turbidity"].value = 8.2;
+    skyUniforms["rayleigh"].value = 2.7;
+    skyUniforms["mieCoefficient"].value = 0.006;
+    skyUniforms["mieDirectionalG"].value = 0.84;
+    skyUniforms["sunPosition"].value.copy(sunDirection);
     this.scene.add(sky);
     const environmentScene = new THREE.Scene();
     environmentScene.add(sky.clone());
@@ -235,6 +296,59 @@ export class A320Scene {
     this.scene.add(this.terrainLayer, this.airportLayer, this.effectLayer);
     this.buildAircraft();
     this.scene.add(this.aircraft);
+
+    // SSR is a screen-space ray march, enabled only on capable desktops.
+    // PMREM environment reflections remain the fallback for off-screen rays.
+    const renderWidth = this.canvas.clientWidth || window.innerWidth;
+    const renderHeight = this.canvas.clientHeight || window.innerHeight;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    if (this.highQuality) {
+      const ssr = new SSRPass({
+        renderer: this.renderer, scene: this.scene, camera: this.camera,
+        width: renderWidth, height: renderHeight
+      });
+      ssr.blur = true;
+      ssr.bouncing = false;
+      ssr.distanceAttenuation = true;
+      ssr.fresnel = true;
+      ssr.opacity = 0.22;
+      this.ssrPass = ssr;
+      this.composer.addPass(ssr);
+    }
+    this.motionBlurPass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uDirection: { value: new THREE.Vector2() },
+        uStrength: { value: 0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uDirection;
+        uniform float uStrength;
+        varying vec2 vUv;
+        void main() {
+          vec2 blurVector = uDirection * uStrength;
+          vec4 color = texture2D(tDiffuse, vUv) * 0.28;
+          color += texture2D(tDiffuse, vUv - blurVector * 0.5) * 0.24;
+          color += texture2D(tDiffuse, vUv + blurVector * 0.5) * 0.24;
+          color += texture2D(tDiffuse, vUv - blurVector) * 0.12;
+          color += texture2D(tDiffuse, vUv + blurVector) * 0.12;
+          gl_FragColor = color;
+        }
+      `
+    });
+    this.composer.addPass(this.motionBlurPass);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(renderWidth, renderHeight), this.highQuality ? 0.42 : 0.30, 0.62, 0.76);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
     this.smokePositions = new Float32Array(48 * 3);
     const smokeGeometry = new THREE.BufferGeometry();
     smokeGeometry.setAttribute("position", new THREE.BufferAttribute(this.smokePositions, 3));
