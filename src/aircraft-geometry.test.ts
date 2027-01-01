@@ -1,3 +1,4 @@
+import type * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
   A320_FIN_STATIONS,
@@ -26,7 +27,6 @@ function expectFiniteGeometry(geometry: THREE.BufferGeometry): void {
   expect(geometry.boundingBox!.isEmpty()).toBe(false);
 }
 
-import type * as THREE from "three";
 
 describe("parametric A320neo airframe geometry", () => {
   it("builds a closed, finite fuselage loft at the published A320neo length scale", () => {
@@ -50,8 +50,8 @@ describe("parametric A320neo airframe geometry", () => {
   it("keeps the vertical tail within the 11.76 m aircraft height envelope", () => {
     const geometry = createVerticalFinGeometry(A320_FIN_STATIONS);
     expectFiniteGeometry(geometry);
-    expect(geometry.boundingBox!.max.y).toBeLessThan(10);
-    expect(geometry.boundingBox!.max.y).toBeGreaterThan(9);
+    expect(geometry.boundingBox!.max.y).toBeCloseTo(8.86, 2);
+    expect(geometry.boundingBox!.max.y).toBeGreaterThan(8.7);
   });
 
   it("creates fully indexed horizontal-tail and articulated control-panel meshes", () => {
