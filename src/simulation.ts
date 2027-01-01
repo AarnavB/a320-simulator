@@ -1,10 +1,29 @@
+/**
+ * Deterministic local-frame rigid-body flight model.
+ *
+ * Coordinate convention:
+ * - World: local NED (north, east, down); altitude is positive up.
+ * - Body: forward, right, down (FRD).
+ * - Euler angles: heading clockwise from north, pitch nose-up, bank right-wing-down.
+ *
+ * Aerodynamic coefficients and limits are provisional game-simulation values. They are
+ * not derived from Airbus proprietary data and are not suitable for training/operations.
+ */
+
 export interface FlightControls {
+  /** Normalised pilot pitch-axis input, -1..1. */
   pitch: number;
+  /** Normalised pilot roll-axis input, -1..1. */
   roll: number;
+  /** Normalised pilot yaw-axis input, -1..1. */
   yaw: number;
+  /** Normalised thrust lever command, 0..1. */
   thrust: number;
+  /** Normalised wheel-brake command, 0..1. */
   brakes: number;
+  /** Discrete game-model flap detent, 0..3. */
   flaps: number;
+  /** Normalised spoiler deployment, 0..1. */
   spoilers: number;
   gearDown: boolean;
   autopilot: boolean;
@@ -17,6 +36,7 @@ export interface FlightState {
   east: number;
   north: number;
   altitudeM: number;
+  /** True airspeed, metres per second. */
   speedMps: number;
   verticalSpeedMps: number;
   headingDeg: number;
@@ -31,11 +51,18 @@ export interface FlightState {
   crash: boolean;
   crashReason: string;
   flightTime: number;
+  /** Approximate normal load factor in g. */
   gLoad: number;
   targetAltitudeFt: number;
   targetHeadingDeg: number;
   targetSpeedKt: number;
   radioAltitudeFt: number;
+  indicatedAirspeedKt: number;
+  angleOfAttackDeg: number;
+  sideslipDeg: number;
+  bodyRollRateDegS: number;
+  bodyPitchRateDegS: number;
+  bodyYawRateDegS: number;
 }
 
 export interface SimConfig {
@@ -43,7 +70,13 @@ export interface SimConfig {
   runwayHeadingDeg: number;
   massKg: number;
   wingAreaM2: number;
+  wingSpanM: number;
+  meanAerodynamicChordM: number;
   maxThrustN: number;
+  inertiaRollKgM2: number;
+  inertiaPitchKgM2: number;
+  inertiaYawKgM2: number;
+  initialFuelKg: number;
 }
 
 export const DEFAULT_CONFIG: SimConfig = {
@@ -51,184 +84,572 @@ export const DEFAULT_CONFIG: SimConfig = {
   runwayHeadingDeg: 0,
   massKg: 64500,
   wingAreaM2: 122.6,
-  maxThrustN: 240000
+  wingSpanM: 34.1,
+  meanAerodynamicChordM: 4.2,
+  maxThrustN: 240000,
+  inertiaRollKgM2: 1_300_000,
+  inertiaPitchKgM2: 4_500_000,
+  inertiaYawKgM2: 5_500_000,
+  initialFuelKg: 11_800
 };
 
+export const SIMULATION_FIXED_STEP_SECONDS = 1 / 120;
+const MAX_FRAME_DELTA_SECONDS = 0.25;
+const MAX_CATCH_UP_STEPS = Math.round(MAX_FRAME_DELTA_SECONDS / SIMULATION_FIXED_STEP_SECONDS);
 const G = 9.80665;
-const KNOTS_PER_MPS = 1.943844;
-const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
-const wrap360 = (v: number) => ((v % 360) + 360) % 360;
-const angleError = (target: number, current: number) => ((target - current + 540) % 360) - 180;
+const KNOTS_PER_MPS = 1.9438444924406;
+const METRES_PER_FOOT = 0.3048;
+const RADIANS_PER_DEGREE = Math.PI / 180;
+const DEGREES_PER_RADIAN = 180 / Math.PI;
+const GRAVITY_AT_SEA_LEVEL = 1.225;
+const GROUND_CLEARANCE_M = 1.2;
+
+interface BodyVelocity {
+  /** Body x: forward. */
+  u: number;
+  /** Body y: right. */
+  v: number;
+  /** Body z: down. */
+  w: number;
+}
+
+interface BodyRates {
+  /** Body x roll rate, rad/s. */
+  p: number;
+  /** Body y pitch rate, rad/s. */
+  q: number;
+  /** Body z yaw rate, rad/s. */
+  r: number;
+}
+
+interface NedVelocity {
+  north: number;
+  east: number;
+  down: number;
+}
+
+interface AeroResult {
+  liftN: number;
+  dragN: number;
+  sideForceN: number;
+  thrustN: number;
+  normalForceN: number;
+  alphaRad: number;
+  betaRad: number;
+  dynamicPressurePa: number;
+}
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value));
+
+const wrap360 = (value: number): number => ((value % 360) + 360) % 360;
+
+const angleError = (target: number, current: number): number =>
+  ((target - current + 540) % 360) - 180;
+
+const magnitude3 = (x: number, y: number, z: number): number =>
+  Math.sqrt(x * x + y * y + z * z);
+
+function positiveFinite(value: number, fallback: number, name: string): number {
+  if (!Number.isFinite(value) || value <= 0) {
+    if (value === undefined || value === null) return fallback;
+    throw new RangeError(`${name} must be a finite positive number`);
+  }
+  return value;
+}
+
+/**
+ * Transform body FRD velocity to local NED velocity using heading, pitch and bank.
+ * The matrix is the standard 3-2-1 yaw-pitch-roll body-to-NED rotation.
+ */
+function bodyToNed(
+  velocity: BodyVelocity,
+  roll: number,
+  pitch: number,
+  yaw: number
+): NedVelocity {
+  const sr = Math.sin(roll), cr = Math.cos(roll);
+  const sp = Math.sin(pitch), cp = Math.cos(pitch);
+  const sy = Math.sin(yaw), cy = Math.cos(yaw);
+
+  return {
+    north:
+      cp * cy * velocity.u +
+      (sr * sp * cy - cr * sy) * velocity.v +
+      (cr * sp * cy + sr * sy) * velocity.w,
+    east:
+      cp * sy * velocity.u +
+      (sr * sp * sy + cr * cy) * velocity.v +
+      (cr * sp * sy - sr * cy) * velocity.w,
+    down:
+      -sp * velocity.u +
+      sr * cp * velocity.v +
+      cr * cp * velocity.w
+  };
+}
+
+/** Resolve the body-down velocity needed to keep the aircraft on a level runway. */
+function constrainGroundVerticalVelocity(
+  velocity: BodyVelocity,
+  roll: number,
+  pitch: number
+): void {
+  const sr = Math.sin(roll), cr = Math.cos(roll);
+  const sp = Math.sin(pitch), cp = Math.cos(pitch);
+  const denominator = cr * cp;
+  if (Math.abs(denominator) < 0.2) {
+    velocity.w = 0;
+    return;
+  }
+  velocity.w = (sp * velocity.u - sr * cp * velocity.v) / denominator;
+}
+
+function airDensityAtAltitude(altitudeM: number): number {
+  // Exponential standard-atmosphere approximation, clipped to avoid pathological values.
+  return GRAVITY_AT_SEA_LEVEL * clamp(Math.exp(-Math.max(-500, altitudeM) / 8500), 0.12, 1.08);
+}
 
 export class A320Simulation {
   readonly controls: FlightControls = {
-    pitch: 0, roll: 0, yaw: 0, thrust: 0, brakes: 0.7, flaps: 1,
-    spoilers: 0, gearDown: true, autopilot: false, autothrust: false,
-    engineRunning: false, antiIce: false
+    pitch: 0,
+    roll: 0,
+    yaw: 0,
+    thrust: 0,
+    brakes: 0.7,
+    flaps: 1,
+    spoilers: 0,
+    gearDown: true,
+    autopilot: false,
+    autothrust: false,
+    engineRunning: false,
+    antiIce: false
   };
 
   readonly state: FlightState = {
-    east: 0, north: 0, altitudeM: 0, speedMps: 0, verticalSpeedMps: 0,
-    headingDeg: 0, pitchDeg: 0, bankDeg: 0, yawRateDeg: 0, fuelKg: 11800,
-    engineN1: 0, onGround: true, stalled: false, overspeed: false, crash: false,
-    crashReason: "", flightTime: 0, gLoad: 1, targetAltitudeFt: 12000,
-    targetHeadingDeg: 0, targetSpeedKt: 250, radioAltitudeFt: 0
+    east: 0,
+    north: 0,
+    altitudeM: 0,
+    speedMps: 0,
+    verticalSpeedMps: 0,
+    headingDeg: 0,
+    pitchDeg: 0,
+    bankDeg: 0,
+    yawRateDeg: 0,
+    fuelKg: DEFAULT_CONFIG.initialFuelKg,
+    engineN1: 0,
+    onGround: true,
+    stalled: false,
+    overspeed: false,
+    crash: false,
+    crashReason: "",
+    flightTime: 0,
+    gLoad: 1,
+    targetAltitudeFt: 12000,
+    targetHeadingDeg: 0,
+    targetSpeedKt: 250,
+    radioAltitudeFt: 0,
+    indicatedAirspeedKt: 0,
+    angleOfAttackDeg: 0,
+    sideslipDeg: 0,
+    bodyRollRateDegS: 0,
+    bodyPitchRateDegS: 0,
+    bodyYawRateDegS: 0
   };
 
-  config: SimConfig;
-  private previousAltitudeM = 0;
-  private lowSpeedGroundSeconds = 0;
+  readonly config: SimConfig;
+  private readonly bodyVelocity: BodyVelocity = { u: 0, v: 0, w: 0 };
+  private readonly bodyRates: BodyRates = { p: 0, q: 0, r: 0 };
+  private accumulatorSeconds = 0;
+  private groundElevationM = 0;
 
   constructor(config: Partial<SimConfig> = {}) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
-    this.state.altitudeM = this.config.airportElevationM + 1.2;
-    this.state.headingDeg = wrap360(this.config.runwayHeadingDeg);
-    this.state.targetHeadingDeg = this.state.headingDeg;
-    this.state.targetAltitudeFt = Math.max(1000, this.config.airportElevationM * 3.28084 + 5000);
-    this.state.onGround = true;
-    this.previousAltitudeM = this.state.altitudeM;
+    this.config = {
+      ...DEFAULT_CONFIG,
+      ...config,
+      massKg: positiveFinite(config.massKg ?? DEFAULT_CONFIG.massKg, DEFAULT_CONFIG.massKg, "massKg"),
+      wingAreaM2: positiveFinite(config.wingAreaM2 ?? DEFAULT_CONFIG.wingAreaM2, DEFAULT_CONFIG.wingAreaM2, "wingAreaM2"),
+      wingSpanM: positiveFinite(config.wingSpanM ?? DEFAULT_CONFIG.wingSpanM, DEFAULT_CONFIG.wingSpanM, "wingSpanM"),
+      meanAerodynamicChordM: positiveFinite(config.meanAerodynamicChordM ?? DEFAULT_CONFIG.meanAerodynamicChordM, DEFAULT_CONFIG.meanAerodynamicChordM, "meanAerodynamicChordM"),
+      maxThrustN: positiveFinite(config.maxThrustN ?? DEFAULT_CONFIG.maxThrustN, DEFAULT_CONFIG.maxThrustN, "maxThrustN"),
+      inertiaRollKgM2: positiveFinite(config.inertiaRollKgM2 ?? DEFAULT_CONFIG.inertiaRollKgM2, DEFAULT_CONFIG.inertiaRollKgM2, "inertiaRollKgM2"),
+      inertiaPitchKgM2: positiveFinite(config.inertiaPitchKgM2 ?? DEFAULT_CONFIG.inertiaPitchKgM2, DEFAULT_CONFIG.inertiaPitchKgM2, "inertiaPitchKgM2"),
+      inertiaYawKgM2: positiveFinite(config.inertiaYawKgM2 ?? DEFAULT_CONFIG.inertiaYawKgM2, DEFAULT_CONFIG.inertiaYawKgM2, "inertiaYawKgM2"),
+      initialFuelKg: positiveFinite(config.initialFuelKg ?? DEFAULT_CONFIG.initialFuelKg, DEFAULT_CONFIG.initialFuelKg, "initialFuelKg"),
+      airportElevationM: Number.isFinite(config.airportElevationM) ? config.airportElevationM! : DEFAULT_CONFIG.airportElevationM,
+      runwayHeadingDeg: Number.isFinite(config.runwayHeadingDeg) ? config.runwayHeadingDeg! : DEFAULT_CONFIG.runwayHeadingDeg
+    };
+
+    this.resetAtAirport(
+      this.config.airportElevationM / METRES_PER_FOOT,
+      this.config.runwayHeadingDeg
+    );
   }
 
+  /** Reset the full aircraft state, controls, rates and fixed-step accumulator at an airport. */
   setAirport(elevationFt: number, runwayHeadingDeg: number): void {
-    this.config.airportElevationM = elevationFt * 0.3048;
-    this.config.runwayHeadingDeg = wrap360(runwayHeadingDeg);
-    this.state.east = 0;
-    this.state.north = 0;
-    this.state.altitudeM = this.config.airportElevationM + 1.2;
-    this.state.speedMps = 0;
-    this.state.verticalSpeedMps = 0;
-    this.state.headingDeg = this.config.runwayHeadingDeg;
-    this.state.pitchDeg = 0;
-    this.state.bankDeg = 0;
-    this.state.yawRateDeg = 0;
-    this.state.engineN1 = 0;
-    this.state.gLoad = 1;
-    this.state.flightTime = 0;
-    this.state.fuelKg = 11800;
-    this.state.crash = false;
-    this.state.crashReason = "";
-    this.state.onGround = true;
-    this.controls.thrust = 0;
-    this.controls.brakes = 0.7;
-    this.controls.gearDown = true;
-    this.controls.flaps = 1;
-    this.controls.engineRunning = false;
-    this.controls.autopilot = false;
-    this.controls.autothrust = false;
-    this.state.targetHeadingDeg = this.state.headingDeg;
-    this.state.targetAltitudeFt = this.config.airportElevationM * 3.28084 + 12000;
-    this.previousAltitudeM = this.state.altitudeM;
+    const safeElevationFt = Number.isFinite(elevationFt) ? elevationFt : 0;
+    const safeHeading = Number.isFinite(runwayHeadingDeg) ? runwayHeadingDeg : 0;
+    this.resetAtAirport(safeElevationFt, safeHeading);
   }
 
-  setTargetHeading(deg: number): void { this.state.targetHeadingDeg = wrap360(deg); }
-  setTargetAltitude(ft: number): void { this.state.targetAltitudeFt = clamp(ft, 0, 39000); }
-  setTargetSpeed(kt: number): void { this.state.targetSpeedKt = clamp(kt, 100, 350); }
+  private resetAtAirport(elevationFt: number, runwayHeadingDeg: number): void {
+    this.groundElevationM = elevationFt * METRES_PER_FOOT;
+    this.config.airportElevationM = this.groundElevationM;
+    this.config.runwayHeadingDeg = wrap360(runwayHeadingDeg);
 
+    this.bodyVelocity.u = 0;
+    this.bodyVelocity.v = 0;
+    this.bodyVelocity.w = 0;
+    this.bodyRates.p = 0;
+    this.bodyRates.q = 0;
+    this.bodyRates.r = 0;
+    this.accumulatorSeconds = 0;
+
+    Object.assign(this.state, {
+      east: 0,
+      north: 0,
+      altitudeM: this.groundElevationM + GROUND_CLEARANCE_M,
+      speedMps: 0,
+      verticalSpeedMps: 0,
+      headingDeg: this.config.runwayHeadingDeg,
+      pitchDeg: 0,
+      bankDeg: 0,
+      yawRateDeg: 0,
+      fuelKg: this.config.initialFuelKg,
+      engineN1: 0,
+      onGround: true,
+      stalled: false,
+      overspeed: false,
+      crash: false,
+      crashReason: "",
+      flightTime: 0,
+      gLoad: 1,
+      targetAltitudeFt: this.groundElevationM / METRES_PER_FOOT + 12000,
+      targetHeadingDeg: this.config.runwayHeadingDeg,
+      targetSpeedKt: 250,
+      radioAltitudeFt: 0,
+      indicatedAirspeedKt: 0,
+      angleOfAttackDeg: 0,
+      sideslipDeg: 0,
+      bodyRollRateDegS: 0,
+      bodyPitchRateDegS: 0,
+      bodyYawRateDegS: 0
+    });
+
+    Object.assign(this.controls, {
+      pitch: 0,
+      roll: 0,
+      yaw: 0,
+      thrust: 0,
+      brakes: 0.7,
+      flaps: 1,
+      spoilers: 0,
+      gearDown: true,
+      autopilot: false,
+      autothrust: false,
+      engineRunning: false,
+      antiIce: false
+    });
+  }
+
+  setTargetHeading(deg: number): void {
+    if (Number.isFinite(deg)) this.state.targetHeadingDeg = wrap360(deg);
+  }
+
+  setTargetAltitude(ft: number): void {
+    if (Number.isFinite(ft)) this.state.targetAltitudeFt = clamp(ft, 0, 39000);
+  }
+
+  setTargetSpeed(kt: number): void {
+    if (Number.isFinite(kt)) this.state.targetSpeedKt = clamp(kt, 100, 350);
+  }
+
+  /**
+   * Advance the simulation using a fixed 120 Hz integration step. The accumulator makes
+   * state evolution independent of the browser's render frame rate. A single long browser
+   * pause is capped at 250 ms to prevent an unbounded catch-up spiral.
+   */
   step(rawDt: number): void {
-    if (this.state.crash) return;
-    const dt = clamp(rawDt, 0, 0.05);
-    if (dt <= 0) return;
+    if (this.state.crash || !Number.isFinite(rawDt) || rawDt <= 0) return;
 
+    this.accumulatorSeconds += Math.min(rawDt, MAX_FRAME_DELTA_SECONDS);
+    let substeps = 0;
+
+    while (
+      this.accumulatorSeconds + 1e-12 >= SIMULATION_FIXED_STEP_SECONDS &&
+      substeps < MAX_CATCH_UP_STEPS &&
+      !this.state.crash
+    ) {
+      this.integrateFixedStep(SIMULATION_FIXED_STEP_SECONDS);
+      this.accumulatorSeconds -= SIMULATION_FIXED_STEP_SECONDS;
+      substeps++;
+    }
+
+    if (this.accumulatorSeconds < 1e-12) this.accumulatorSeconds = 0;
+  }
+
+  private integrateFixedStep(dt: number): void {
     const s = this.state;
     const c = this.controls;
-    const speed = Math.max(0, s.speedMps);
-    const altitudeAgl = s.altitudeM - this.config.airportElevationM;
-    const densityRatio = clamp(Math.exp(-Math.max(0, s.altitudeM) / 8500), 0.12, 1.08);
-    const rho = 1.225 * densityRatio;
-    const q = 0.5 * rho * speed * speed;
-    const speedKt = speed * KNOTS_PER_MPS;
+
+    c.pitch = clamp(Number.isFinite(c.pitch) ? c.pitch : 0, -1, 1);
+    c.roll = clamp(Number.isFinite(c.roll) ? c.roll : 0, -1, 1);
+    c.yaw = clamp(Number.isFinite(c.yaw) ? c.yaw : 0, -1, 1);
+    c.thrust = clamp(Number.isFinite(c.thrust) ? c.thrust : 0, 0, 1);
+    c.brakes = clamp(Number.isFinite(c.brakes) ? c.brakes : 0, 0, 1);
+    c.spoilers = clamp(Number.isFinite(c.spoilers) ? c.spoilers : 0, 0, 1);
+    c.flaps = Math.round(clamp(Number.isFinite(c.flaps) ? c.flaps : 0, 0, 3));
 
     if (c.autopilot && !s.onGround) {
-      const headingErr = angleError(s.targetHeadingDeg, s.headingDeg);
-      c.roll = clamp(headingErr * 0.045, -0.55, 0.55);
-      const altErrM = s.targetAltitudeFt * 0.3048 - s.altitudeM;
-      c.pitch = clamp(altErrM * 0.00016 - s.verticalSpeedMps * 0.055, -0.25, 0.25);
-      if (c.autothrust) c.thrust = clamp((s.targetSpeedKt - speedKt) * 0.012 + 0.48, 0.18, 1);
+      const headingErrorDeg = angleError(s.targetHeadingDeg, s.headingDeg);
+      c.roll = clamp(headingErrorDeg * 0.025, -0.65, 0.65);
+
+      const altitudeErrorM = s.targetAltitudeFt * METRES_PER_FOOT - s.altitudeM;
+      c.pitch = clamp(altitudeErrorM * 0.00055 - s.verticalSpeedMps * 0.055, -0.35, 0.35);
+
+      if (c.autothrust) {
+        c.thrust = clamp(0.48 + (s.targetSpeedKt - s.indicatedAirspeedKt) * 0.008, 0.18, 1);
+      }
     }
 
-    const engineTarget = c.engineRunning && s.fuelKg > 20 ? (c.thrust * 100) : 0;
-    s.engineN1 += (engineTarget - s.engineN1) * (1 - Math.exp(-dt / (engineTarget > s.engineN1 ? 3.5 : 2.2)));
-    const thrustN = c.engineRunning ? this.config.maxThrustN * (s.engineN1 / 100) * densityRatio * clamp(1 - speed / 950, 0.5, 1) : 0;
+    const altitudeM = s.altitudeM;
+    const rho = airDensityAtAltitude(altitudeM);
+    const densityRatio = rho / GRAVITY_AT_SEA_LEVEL;
+    const phi = s.bankDeg * RADIANS_PER_DEGREE;
+    const theta = s.pitchDeg * RADIANS_PER_DEGREE;
+    const psi = s.headingDeg * RADIANS_PER_DEGREE;
 
-    const pitchTarget = c.pitch * 14;
-    const rollTarget = c.roll * 40;
-    const pitchRate = (pitchTarget - s.pitchDeg) * 3.2 - s.verticalSpeedMps * 0.025;
-    const rollRate = (rollTarget - s.bankDeg) * 3.0;
-    s.pitchDeg = clamp(s.pitchDeg + pitchRate * dt, -18, 25);
-    s.bankDeg = clamp(s.bankDeg + rollRate * dt, -67, 67);
+    const velocity = this.bodyVelocity;
+    const rates = this.bodyRates;
+    const airspeed = Math.max(0.1, magnitude3(velocity.u, velocity.v, velocity.w));
+    const alpha = Math.atan2(velocity.w, Math.max(0.1, velocity.u));
+    const beta = Math.asin(clamp(velocity.v / airspeed, -0.95, 0.95));
+    const qbar = 0.5 * rho * airspeed * airspeed;
+    const flaps = c.flaps;
 
-    const pitchRad = s.pitchDeg * Math.PI / 180;
-    const bankRad = s.bankDeg * Math.PI / 180;
-    const flightPath = Math.atan2(s.verticalSpeedMps, Math.max(speed, 8));
-    const alpha = pitchRad - flightPath;
-    const flapLift = c.flaps === 0 ? 0 : c.flaps === 1 ? 0.38 : c.flaps === 2 ? 0.68 : 0.92;
-    const alphaDeg = alpha * 180 / Math.PI;
-    let cl = 0.22 + alpha * 5.15 + flapLift;
-    s.stalled = alphaDeg > (c.flaps > 0 ? 16 : 14) || (speedKt < 115 && !s.onGround);
-    if (s.stalled) cl = Math.min(cl, 0.55);
-    cl = clamp(cl, -0.45, 1.85);
-    const liftN = q * this.config.wingAreaM2 * cl;
-    const cd = 0.025 + 0.046 * cl * cl + c.spoilers * 0.16 + (c.gearDown ? 0.012 : 0) + (c.flaps * 0.008);
-    const dragN = q * this.config.wingAreaM2 * cd;
-    const liftVertical = liftN * Math.cos(bankRad);
+    // Engine spool: 20% N1 idle plus the commanded thrust range above idle.
+    const targetN1 = c.engineRunning && s.fuelKg > 0 ? 20 + c.thrust * 80 : 0;
+    const spoolTimeConstant = targetN1 > s.engineN1 ? 3.2 : 2.0;
+    s.engineN1 += (targetN1 - s.engineN1) * (1 - Math.exp(-dt / spoolTimeConstant));
+    if (!c.engineRunning && s.engineN1 < 0.05) s.engineN1 = 0;
+
+    const throttleAboveIdle = c.engineRunning && s.fuelKg > 0
+      ? clamp((s.engineN1 - 20) / 80, 0, 1)
+      : 0;
+    const ramRecovery = clamp(1 - airspeed / 1050, 0.48, 1);
+    const antiIcePenalty = c.antiIce ? 0.97 : 1;
+    const thrustN = this.config.maxThrustN * throttleAboveIdle * densityRatio * ramRecovery * antiIcePenalty;
+
+    // Provisional lift/drag curves. Flaps increase lift and drag; spoilers reduce lift.
+    const flapLiftIncrement = [0, 0.22, 0.43, 0.63][flaps];
+    const flapDragIncrement = [0, 0.012, 0.032, 0.058][flaps];
+    const stallAlphaRad = (15 + flaps * 1.1) * RADIANS_PER_DEGREE;
+    const alphaZeroLiftRad = 2 * RADIANS_PER_DEGREE;
+    let liftCoefficient = 0.32 + 5.2 * (alpha - alphaZeroLiftRad) + flapLiftIncrement;
+    s.stalled = alpha > stallAlphaRad || (!s.onGround && s.indicatedAirspeedKt < 105);
+    if (alpha > stallAlphaRad) {
+      const beyondStall = alpha - stallAlphaRad;
+      liftCoefficient = 1.48 + flapLiftIncrement * 0.4 - beyondStall * 1.8;
+    }
+    liftCoefficient = clamp(liftCoefficient, -0.55, 1.9);
+
+    const spoilerLiftFactor = 1 - c.spoilers * 0.55;
+    const liftN = qbar * this.config.wingAreaM2 * liftCoefficient * spoilerLiftFactor;
+    const inducedDragFactor = 1 / (Math.PI * 0.82 * (this.config.wingSpanM ** 2 / this.config.wingAreaM2));
+    const parasiteDragCoefficient =
+      0.021 +
+      flapDragIncrement +
+      (c.gearDown ? 0.018 : 0) +
+      c.spoilers * 0.12;
+    const dragCoefficient = parasiteDragCoefficient + inducedDragFactor * liftCoefficient * liftCoefficient;
+    const dragN = qbar * this.config.wingAreaM2 * dragCoefficient;
+    const sideForceN = qbar * this.config.wingAreaM2 * (-0.78 * beta);
+
+    // Resolve drag/lift into the body longitudinal and vertical axes.
+    const fxAero = thrustN - dragN * Math.cos(alpha) - liftN * Math.sin(alpha);
+    const fyAero = sideForceN;
+    const fzAero = dragN * Math.sin(alpha) - liftN * Math.cos(alpha);
+
+    // Ground tyre forces are intentionally simple; no runway friction model is claimed.
+    let fxGround = 0;
+    let yawGroundMoment = 0;
+    if (s.onGround) {
+      if (airspeed > 0.2) fxGround -= this.config.massKg * G * 0.018;
+      fxGround -= c.brakes * this.config.massKg * G * 0.78;
+      yawGroundMoment = c.yaw * 28_000 * clamp(airspeed / 10, 0, 1);
+    }
+
+    const sinPhi = Math.sin(phi), cosPhi = Math.cos(phi);
+    const sinTheta = Math.sin(theta), cosTheta = Math.cos(theta);
+
+    // Gravity resolved into body FRD axes.
+    const gravityBodyX = -G * sinTheta;
+    const gravityBodyY = G * sinPhi * cosTheta;
+    const gravityBodyZ = G * cosPhi * cosTheta;
+
+    // Translational rigid-body equations in body axes, including rotational coupling.
+    const uDot =
+      (fxAero + fxGround) / this.config.massKg +
+      gravityBodyX -
+      rates.q * velocity.w +
+      rates.r * velocity.v;
+    const vDot =
+      fyAero / this.config.massKg +
+      gravityBodyY -
+      rates.r * velocity.u +
+      rates.p * velocity.w;
+    const wDot =
+      fzAero / this.config.massKg +
+      gravityBodyZ -
+      rates.p * velocity.v +
+      rates.q * velocity.u;
+
+    velocity.u = clamp(velocity.u + uDot * dt, 0, 270);
+    velocity.v = clamp(velocity.v + vDot * dt, -90, 90);
+    velocity.w = clamp(velocity.w + wDot * dt, -90, 90);
+
+    // Dimensionless angular rates for the aerodynamic moment model.
+    const safeSpeed = Math.max(airspeed, 20);
+    const pHat = rates.p * this.config.wingSpanM / (2 * safeSpeed);
+    const qHat = rates.q * this.config.meanAerodynamicChordM / (2 * safeSpeed);
+    const rHat = rates.r * this.config.wingSpanM / (2 * safeSpeed);
+
+    const rollMomentCoefficient = -0.13 * beta - 0.52 * pHat + 0.085 * c.roll;
+    const pitchMomentCoefficient =
+      -0.85 * (alpha - alphaZeroLiftRad) -
+      7.5 * qHat +
+      0.075 * c.pitch;
+    const yawMomentCoefficient = 0.22 * beta - 0.36 * rHat + 0.06 * c.yaw;
+
+    const rollMomentNm =
+      qbar * this.config.wingAreaM2 * this.config.wingSpanM * rollMomentCoefficient;
+    const pitchMomentNm =
+      qbar * this.config.wingAreaM2 * this.config.meanAerodynamicChordM * pitchMomentCoefficient;
+    const yawMomentNm =
+      qbar * this.config.wingAreaM2 * this.config.wingSpanM * yawMomentCoefficient +
+      yawGroundMoment;
+
+    // Euler's rigid-body rotational equations for a diagonal inertia approximation.
+    const pDot =
+      (rollMomentNm + (this.config.inertiaPitchKgM2 - this.config.inertiaYawKgM2) * rates.q * rates.r) /
+      this.config.inertiaRollKgM2;
+    const qDot =
+      (pitchMomentNm + (this.config.inertiaYawKgM2 - this.config.inertiaRollKgM2) * rates.r * rates.p) /
+      this.config.inertiaPitchKgM2;
+    const rDot =
+      (yawMomentNm + (this.config.inertiaRollKgM2 - this.config.inertiaPitchKgM2) * rates.p * rates.q) /
+      this.config.inertiaYawKgM2;
+
+    rates.p = clamp(rates.p + pDot * dt, -1.2, 1.2);
+    rates.q = clamp(rates.q + qDot * dt, -0.8, 0.8);
+    rates.r = clamp(rates.r + rDot * dt, -0.7, 0.7);
+
+    // 3-2-1 Euler-rate kinematics.
+    const safeCosTheta = Math.max(0.2, Math.abs(cosTheta)) * Math.sign(cosTheta || 1);
+    const phiDot = rates.p + Math.tan(theta) * (rates.q * sinPhi + rates.r * cosPhi);
+    const thetaDot = rates.q * cosPhi - rates.r * sinPhi;
+    const psiDot = (rates.q * sinPhi + rates.r * cosPhi) / safeCosTheta;
+
+    let nextPhi = clamp(phi + phiDot * dt, -75 * RADIANS_PER_DEGREE, 75 * RADIANS_PER_DEGREE);
+    const nextTheta = clamp(theta + thetaDot * dt, -25 * RADIANS_PER_DEGREE, 28 * RADIANS_PER_DEGREE);
+    const nextPsi = (psi + psiDot * dt) % (2 * Math.PI);
+
+    if (s.onGround) {
+      nextPhi = clamp(nextPhi, -3 * RADIANS_PER_DEGREE, 3 * RADIANS_PER_DEGREE);
+      rates.p *= 0.55;
+    }
+
+    s.bankDeg = nextPhi * DEGREES_PER_RADIAN;
+    s.pitchDeg = nextTheta * DEGREES_PER_RADIAN;
+    s.headingDeg = wrap360(nextPsi * DEGREES_PER_RADIAN);
+
+    // Enforce a runway contact constraint until the takeoff criteria are met.
+    let nedVelocity = bodyToNed(velocity, nextPhi, nextTheta, nextPsi);
+    const groundSpeedMps = Math.hypot(nedVelocity.north, nedVelocity.east);
     const weightN = this.config.massKg * G;
+    const liftWorldN = liftN * Math.cos(nextPhi) + thrustN * Math.sin(nextTheta);
 
-    const forwardAcceleration = (thrustN * Math.cos(pitchRad) - dragN) / this.config.massKg - G * Math.sin(flightPath);
-    const verticalAcceleration = (liftVertical + thrustN * Math.sin(pitchRad) - weightN) / this.config.massKg;
-    s.speedMps = clamp(speed + forwardAcceleration * dt, 0, 270);
-    s.verticalSpeedMps = clamp(s.verticalSpeedMps + verticalAcceleration * dt, -75, 75);
+    if (s.onGround) {
+      constrainGroundVerticalVelocity(velocity, nextPhi, nextTheta);
+      nedVelocity = bodyToNed(velocity, nextPhi, nextTheta, nextPsi);
+
+      const takeoffReady =
+        velocity.u >= 74 &&
+        s.pitchDeg >= 4.5 &&
+        liftWorldN >= weightN * 0.82 &&
+        c.gearDown;
+
+      if (takeoffReady) {
+        s.onGround = false;
+      } else {
+        s.altitudeM = this.groundElevationM + GROUND_CLEARANCE_M;
+      }
+    }
 
     if (!s.onGround) {
-      const coordinatedTurnRate = speed > 15 ? (G * Math.tan(bankRad) / speed) * 180 / Math.PI : 0;
-      s.yawRateDeg = coordinatedTurnRate + c.yaw * 5;
-      s.headingDeg = wrap360(s.headingDeg + s.yawRateDeg * dt);
-    } else {
-      s.yawRateDeg = c.yaw * clamp(speed / 8, 0, 1) * 14;
-      s.headingDeg = wrap360(s.headingDeg + s.yawRateDeg * dt);
-    }
+      s.east += nedVelocity.east * dt;
+      s.north += nedVelocity.north * dt;
+      s.altitudeM -= nedVelocity.down * dt;
 
-    const heading = s.headingDeg * Math.PI / 180;
-    const groundSpeed = s.speedMps * Math.cos(flightPath);
-    s.east += Math.sin(heading) * groundSpeed * dt;
-    s.north += Math.cos(heading) * groundSpeed * dt;
-    s.altitudeM += s.verticalSpeedMps * dt;
-    s.gLoad = clamp(liftN / Math.max(weightN, 1), -1, 4);
-    s.fuelKg = Math.max(0, s.fuelKg - (c.engineRunning ? 0.30 + (s.engineN1 / 100) * 1.6 : 0) * dt);
-    s.flightTime += dt;
-    s.radioAltitudeFt = Math.max(0, altitudeAgl * 3.28084);
-    s.overspeed = speedKt > 350;
+      if (s.altitudeM <= this.groundElevationM + GROUND_CLEARANCE_M) {
+        const sinkRateMps = Math.max(0, nedVelocity.down);
+        const unsafeLanding =
+          !c.gearDown ||
+          sinkRateMps > 4.8 ||
+          Math.abs(s.bankDeg) > 12 ||
+          s.pitchDeg < -5 ||
+          s.pitchDeg > 14;
 
-    if (altitudeAgl < 1.5 && !(!s.onGround && s.verticalSpeedMps > 0)) {
-      if (!s.onGround && (s.verticalSpeedMps < -4.8 || !c.gearDown || Math.abs(s.bankDeg) > 12 || Math.abs(s.pitchDeg) > 12)) {
-        this.crash("Hard landing / unsafe landing configuration");
-        return;
-      }
-      const rotationAchieved = s.onGround && speedKt > 130 && verticalAcceleration > 0.2 && s.pitchDeg > 4;
-      if (rotationAchieved) {
-        s.onGround = false;
-        this.lowSpeedGroundSeconds = 0;
-      } else {
+        if (unsafeLanding) {
+          this.crash("Hard landing / unsafe landing configuration");
+          return;
+        }
+
         s.onGround = true;
-        s.altitudeM = this.config.airportElevationM + 1.2;
-        s.verticalSpeedMps = 0;
-        s.bankDeg *= Math.max(0, 1 - dt * 4);
-        if (c.brakes > 0.05) s.speedMps = Math.max(0, s.speedMps - c.brakes * 5.2 * dt);
-        if (s.speedMps < 0.8) {
-          this.lowSpeedGroundSeconds += dt;
-          if (this.lowSpeedGroundSeconds > 2) { s.speedMps = 0; }
-        } else this.lowSpeedGroundSeconds = 0;
-        if (!c.engineRunning) s.engineN1 = Math.max(0, s.engineN1 - 30 * dt);
+        s.altitudeM = this.groundElevationM + GROUND_CLEARANCE_M;
+        constrainGroundVerticalVelocity(velocity, nextPhi, nextTheta);
+        rates.p *= 0.35;
+        rates.q *= 0.45;
+        rates.r *= 0.55;
       }
     } else {
-      s.onGround = false;
-      this.lowSpeedGroundSeconds = 0;
+      s.east += nedVelocity.east * dt;
+      s.north += nedVelocity.north * dt;
+      s.altitudeM = this.groundElevationM + GROUND_CLEARANCE_M;
     }
 
-    if (altitudeAgl > 1.2 && s.altitudeM < this.config.airportElevationM + 1.2) {
-      s.altitudeM = this.config.airportElevationM + 1.2;
+    if (s.onGround && velocity.u < 0.25) {
+      velocity.u = Math.max(0, velocity.u);
+      velocity.v *= 0.95;
+      velocity.w = 0;
     }
-    if (s.fuelKg <= 0 && s.engineN1 < 5) this.crash("Fuel exhaustion");
-    this.previousAltitudeM = s.altitudeM;
+
+    const updatedNedVelocity = bodyToNed(velocity, nextPhi, nextTheta, nextPsi);
+    const updatedAirspeed = magnitude3(velocity.u, velocity.v, velocity.w);
+    const updatedRho = airDensityAtAltitude(s.altitudeM);
+    const updatedIasKt = updatedAirspeed * Math.sqrt(updatedRho / GRAVITY_AT_SEA_LEVEL) * KNOTS_PER_MPS;
+
+    s.speedMps = updatedAirspeed;
+    s.verticalSpeedMps = -updatedNedVelocity.down;
+    s.indicatedAirspeedKt = updatedIasKt;
+    s.angleOfAttackDeg = alpha * DEGREES_PER_RADIAN;
+    s.sideslipDeg = beta * DEGREES_PER_RADIAN;
+    s.bodyRollRateDegS = rates.p * DEGREES_PER_RADIAN;
+    s.bodyPitchRateDegS = rates.q * DEGREES_PER_RADIAN;
+    s.bodyYawRateDegS = rates.r * DEGREES_PER_RADIAN;
+    s.yawRateDeg = s.bodyYawRateDegS;
+    s.radioAltitudeFt = Math.max(0, s.altitudeM - this.groundElevationM) / METRES_PER_FOOT;
+    s.gLoad = clamp(liftN * Math.cos(nextPhi) / Math.max(weightN, 1), -1, 4);
+    s.overspeed = updatedIasKt > 350;
+
+    const fuelFlowKgPerSecond = c.engineRunning ? 0.34 + throttleAboveIdle * 1.65 : 0;
+    s.fuelKg = Math.max(0, s.fuelKg - fuelFlowKgPerSecond * dt);
+    if (s.fuelKg <= 0) {
+      c.engineRunning = false;
+      c.thrust = 0;
+    }
+
+    s.flightTime += dt;
   }
 
   private crash(reason: string): void {
@@ -236,9 +657,23 @@ export class A320Simulation {
     this.state.crashReason = reason;
     this.controls.thrust = 0;
     this.controls.autopilot = false;
+    this.controls.autothrust = false;
   }
 
-  get speedKt(): number { return this.state.speedMps * KNOTS_PER_MPS; }
-  get altitudeFt(): number { return this.state.altitudeM * 3.28084; }
-  get verticalSpeedFpm(): number { return this.state.verticalSpeedMps * 196.8504; }
+  /** Indicated airspeed in knots; the rendered HUD should use this, not TAS. */
+  get speedKt(): number {
+    return this.state.indicatedAirspeedKt;
+  }
+
+  get trueAirspeedKt(): number {
+    return this.state.speedMps * KNOTS_PER_MPS;
+  }
+
+  get altitudeFt(): number {
+    return this.state.altitudeM / METRES_PER_FOOT;
+  }
+
+  get verticalSpeedFpm(): number {
+    return this.state.verticalSpeedMps * 196.8503937008;
+  }
 }
