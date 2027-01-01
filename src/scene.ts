@@ -1263,7 +1263,9 @@ export class A320Scene {
         ctx.fillText(`N1 ${state.engineN1.toFixed(0)}%`, 20, 100);
         ctx.fillText(`FUEL ${Math.round(state.fuelKg)} KG`, 20, 145);
         ctx.fillText(`G ${state.gLoad.toFixed(1)}`, 20, 190);
-        ctx.fillText(state.stalled ? "STALL" : "NORMAL", 20, 245);
+        ctx.fillText(`TYRE SLIP ${state.wheelSlipRatio.toFixed(2)}`, 20, 235);
+        ctx.fillText(`SLIP ANG ${state.wheelSlipAngleDeg.toFixed(1)}°`, 20, 275);
+        ctx.fillText(state.stalled ? "STALL" : "NORMAL", 20, 320);
       }
       screen.texture.needsUpdate = true;
     }
