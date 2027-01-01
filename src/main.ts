@@ -352,6 +352,9 @@ function onCockpitAction(action: string): void {
     toast("Sidestick flight-control input is available from W/A/S/D or your joystick.");
   } else if (action === "gear") {
     toggleGear();
+  } else if (action === "parking-brake") {
+    sim.controls.brakes = sim.controls.brakes > 0.5 ? 0 : 0.7;
+    toggleState("brake-value", sim.controls.brakes > 0.5, "SET", "RELEASED");
   } else if (action === "flaps") {
     sim.controls.flaps = (sim.controls.flaps + 1) % 4;
     text("flaps-value", String(sim.controls.flaps));
