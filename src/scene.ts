@@ -328,6 +328,8 @@ export class A320Scene {
   private readonly wetSurfaces = new Set<THREE.MeshPhysicalMaterial>();
   private readonly nightMaterials: Array<{ material: THREE.MeshStandardMaterial; day: number; night: number }> = [];
   private elapsedSeconds = 0;
+  private lastEnvironmentLabelSeconds = 0;
+  private particleSeed = 982451653;
   private dayClockHours = 16.6;
   private weatherElapsedSeconds = 18;
   private rainStrength = 0;
@@ -655,7 +657,7 @@ export class A320Scene {
     this.rainSpeeds = new Float32Array(rainCount);
     const rainGeometry = new THREE.BufferGeometry();
     for (let i = 0; i < rainCount; i++) {
-      const x = (Math.random() - 0.5) * 180;
+      const x = (this.nextParticleRandom() - 0.5) * 180;
       const y = Math.random() * 120 - 30;
       const z = (Math.random() - 0.5) * 180;
       const offset = i * 6;
@@ -1928,6 +1930,11 @@ export class A320Scene {
     }
   }
 
+  private nextParticleRandom(): number {
+    this.particleSeed = (this.particleSeed * 48271) % 2147483647;
+    return (this.particleSeed - 1) / 2147483646;
+  }
+
   private updateEnvironmentCycle(dt: number): void {
     const step = Math.max(0, Math.min(dt, 0.1));
     this.elapsedSeconds += step;
@@ -2033,6 +2040,18 @@ export class A320Scene {
     this.bloomPass.strength = 0.085 + (1 - daylight) * 0.025 + Math.max(this.rainStrength, this.snowStrength) * 0.012;
     this.godRayPass.uniforms["uStrength"].value = daylight * (1 - this.cloudCoverage) * 0.62;
     this.anamorphicPass.uniforms["uStrength"].value = daylight * (1 - this.cloudCoverage) * 0.62;
+    if (this.elapsedSeconds - this.lastEnvironmentLabelSeconds >= 1.0) {
+      const hours = Math.floor(this.dayClockHours);
+      const minutes = Math.floor((this.dayClockHours - hours) * 60);
+      const lightState = daylight > 0.55 ? "DAY" : twilight > 0.12 ? "DUSK" : "NIGHT";
+      const weatherState = this.rainStrength > 0.68 ? "STORM" :
+        this.rainStrength > 0.08 ? "RAIN" :
+        this.snowStrength > 0.08 ? "SNOW" :
+        this.cloudCoverage > 0.58 ? "OVERCAST" : "CLEAR";
+      const label = document.getElementById("environment-status");
+      if (label) label.textContent = `SIM ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")} · ${lightState} / ${weatherState}`;
+      this.lastEnvironmentLabelSeconds = this.elapsedSeconds;
+    }
   }
 
   private updateWeatherParticles(dt: number): void {
