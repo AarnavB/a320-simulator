@@ -368,7 +368,7 @@ function makePbrSurfaceMaps(seed = 1): {
 
 export class A320Scene {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(65, 1, 0.1, 50000);
+  readonly camera = new THREE.PerspectiveCamera(56, 1, 0.1, 52000);
   readonly renderer: THREE.WebGLRenderer;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
@@ -430,18 +430,25 @@ export class A320Scene {
   private smokePositions: Float32Array;
   private actionHandler?: ActionHandler;
   private origin?: Airport;
+  private worldOriginX = 0;
+  private worldOriginZ = 0;
+  private worldOriginElevationM = 0;
   private cameraMode: CameraMode = "chase";
   private orbitYaw = 0;
   private orbitPitch = 0.17;
   private pointerDown = false;
   private lastPointer = { x: 0, y: 0 };
-  private tileWidthM = 40000;
   private runwayHeadingDeg = 0;
-  private worldTileCenter?: { x: number; y: number; fx: number; fy: number };
-  private streamedTileX = 0;
-  private streamedTileY = 0;
+  private lastTerrainStreamMs = 0;
+  private readonly terrainFrustum = new THREE.Frustum();
+  private readonly terrainProjection = new THREE.Matrix4();
   private readonly tileGroups = new Map<string, THREE.Group>();
-  private readonly tileLoads = new Map<string, Promise<void>>();
+  private readonly trafficRecords: Array<{
+    mesh: THREE.InstancedMesh;
+    vehicles: Array<{ axis: "x" | "z"; x: number; z: number; lane: number; speed: number; direction: number; min: number; max: number }>;
+    tileOriginX: number;
+    tileOriginZ: number;
+  }> = [];
   private lastScreenUpdateMs = 0;
   private lastParticleUpdateMs = 0;
   private readonly eventAbort = new AbortController();
@@ -457,7 +464,7 @@ export class A320Scene {
       alpha: false,
       powerPreference: "high-performance"
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPowerDevice ? 1 : 1.35));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPowerDevice ? 1 : 1.25));
     this.highQuality = !lowPowerDevice && navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
     this.renderer.shadowMap.enabled = !lowPowerDevice;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
