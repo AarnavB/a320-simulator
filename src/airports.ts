@@ -140,7 +140,7 @@ export class AirportRepository {
   search(query: string, limit = 80): Airport[] {
     const q = query.trim().toLowerCase();
     const safeLimit = Math.max(1, Math.floor(limit));
-    if (!q) return this.airports.slice(0, safeLimit);
+    if (!q) return safeLimit >= this.airports.length ? this.airports : this.airports.slice(0, safeLimit);
     const exact: Airport[] = [];
     const prefix: Airport[] = [];
     const textMatches: Airport[] = [];
