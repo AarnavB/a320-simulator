@@ -128,15 +128,58 @@ export class AirportRepository {
     }
   }
 
-  async load(onStatus?: (message: string) => void): Promise<void> {
-    if (this.loading || this.source === "OurAirports public data") return;
-    this.loading = true;
-    onStatus?.("Loading the worldwide OurAirports directory…");
-    try {
-      const response = await fetch(AIRPORTS_URL, { cache: "force-cache" });
-      if (!response.ok) throw new Error("Airport directory request failed");
-      const rows = parseCsv(await response.text());
-      const parsed = rows.map(row => ({
+  private requestWorker(type: "airports" | "runways"): Promise<Airport[] | Runway[]> {
+    if (typeof Worker === "undefined") {
+      return this.loadDatasetOnMainThread(type);
+    }
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const worker = new Worker(new URL("./airport-data.worker.ts", import.meta.url), { type: "module" });
+      const finish = (error?: Error, value?: Airport[] | Runway[]) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        worker.terminate();
+        if (error) reject(error);
+        else resolve(value ?? []);
+      };
+      const timeout = setTimeout(
+        () => finish(new Error(`${type} data worker timed out`)),
+        25000
+      );
+
+      worker.addEventListener("message", (event: MessageEvent<{
+        type: "airports" | "runways" | "error";
+        airports?: Airport[];
+        runways?: Runway[];
+        message?: string;
+      }>) => {
+        const result = event.data;
+        if (result.type === "error") {
+          finish(new Error(result.message || `${type} data could not be loaded`));
+        } else if (result.type === "airports" && type === "airports") {
+          finish(undefined, result.airports ?? []);
+        } else if (result.type === "runways" && type === "runways") {
+          finish(undefined, result.runways ?? []);
+        } else {
+          finish(new Error("Airport data worker returned an unexpected response"));
+        }
+      });
+      worker.addEventListener("error", event => {
+        finish(new Error(event.message || "Airport data worker failed"));
+      });
+      worker.postMessage({ type });
+    });
+  }
+
+  private async loadDatasetOnMainThread(type: "airports" | "runways"): Promise<Airport[] | Runway[]> {
+    const url = type === "airports" ? AIRPORTS_URL : RUNWAYS_URL;
+    const response = await fetch(url, { cache: "force-cache" });
+    if (!response.ok) throw new Error(`${type} dataset returned HTTP ${response.status}`);
+    const rows = parseCsv(await response.text());
+    if (type === "airports") {
+      return rows.map(row => ({
         id: row.id,
         ident: row.ident || row.gps_code || row.local_code,
         name: row.name,
@@ -147,7 +190,36 @@ export class AirportRepository {
         municipality: row.municipality || "",
         country: row.iso_country || "",
         iata: row.iata_code || ""
-      })).filter(a => a.ident && a.name && Number.isFinite(a.latitude) && Number.isFinite(a.longitude));
+      })).filter(airport =>
+        airport.ident && airport.name &&
+        Number.isFinite(airport.latitude) && Number.isFinite(airport.longitude)
+      );
+    }
+    return rows.filter(row => row.closed !== "1" && row.airport_ident).map(row => ({
+      airportIdent: row.airport_ident,
+      leIdent: row.le_ident || "",
+      heIdent: row.he_ident || "",
+      leHeading: Number(row.le_heading_degT) || 0,
+      heHeading: Number(row.he_heading_degT) || 0,
+      lengthFt: Number(row.length_ft) || 0,
+      surface: row.surface || "Unknown"
+    }));
+  }
+
+  private async loadAirportDataset(): Promise<Airport[]> {
+    return await this.requestWorker("airports") as Airport[];
+  }
+
+  private async loadRunwayDataset(): Promise<Runway[]> {
+    return await this.requestWorker("runways") as Runway[];
+  }
+
+  async load(onStatus?: (message: string) => void): Promise<void> {
+    if (this.loading || this.source === "OurAirports public data") return;
+    this.loading = true;
+    onStatus?.("Loading the worldwide OurAirports directory…");
+    try {
+      const parsed = await this.loadAirportDataset();
       if (parsed.length > 1000) {
         this.airports = parsed;
         this.rebuildAirportIndexes();
@@ -166,18 +238,7 @@ export class AirportRepository {
     if (this.runways.length) return;
     try {
       onStatus?.("Loading runway identifiers and headings…");
-      const response = await fetch(RUNWAYS_URL, { cache: "force-cache" });
-      if (!response.ok) return;
-      const rows = parseCsv(await response.text());
-      this.runways = rows.filter(r => r.closed !== "1" && r.airport_ident).map(r => ({
-        airportIdent: r.airport_ident,
-        leIdent: r.le_ident || "",
-        heIdent: r.he_ident || "",
-        leHeading: Number(r.le_heading_degT) || 0,
-        heHeading: Number(r.he_heading_degT) || 0,
-        lengthFt: Number(r.length_ft) || 0,
-        surface: r.surface || "Unknown"
-      }));
+      this.runways = await this.loadRunwayDataset();
       this.rebuildRunwayIndex();
     } catch (error) {
       console.warn("Runway data unavailable", error);
