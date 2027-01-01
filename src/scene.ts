@@ -322,6 +322,7 @@ export class A320Scene {
   private readonly wetSurfaces = new Set<THREE.MeshPhysicalMaterial>();
   private readonly nightMaterials: Array<{ material: THREE.MeshStandardMaterial; day: number; night: number }> = [];
   private elapsedSeconds = 0;
+  private dayClockHours = 16.6;
   private weatherElapsedSeconds = 18;
   private rainStrength = 0;
   private snowStrength = 0;
@@ -1093,6 +1094,7 @@ export class A320Scene {
       roughness: 0.94, metalness: 0.018,
       clearcoat: 0.035, clearcoatRoughness: 0.72
     });
+    this.wetSurfaces.add(runwayMaterial);
     const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0x6b7070, roughness: 0.96 });
     const paint = new THREE.MeshBasicMaterial({ color: 0xe9ece8 });
     const yellow = new THREE.MeshBasicMaterial({ color: 0xf3c84c });
@@ -1176,6 +1178,7 @@ export class A320Scene {
       normalMap: taxiMaps.normal, normalScale: new THREE.Vector2(0.25, 0.25),
       roughness: 0.92, metalness: 0.018, clearcoat: 0.035
     });
+    this.wetSurfaces.add(taxiMaterial);
     const lineMaterial = new THREE.MeshBasicMaterial({ color: 0xf1d46b });
     const whiteLine = new THREE.MeshBasicMaterial({ color: 0xe5e9e8 });
     const concrete = new THREE.MeshStandardMaterial({ color: 0xc5c5bd, roughness: 0.86 });
@@ -1665,6 +1668,9 @@ export class A320Scene {
 
     this.tileGroups.clear();
     this.tileLoads.clear();
+    this.oceanMaterials.clear();
+    this.wetSurfaces.clear();
+    this.nightMaterials.length = 0;
     this.disposeGroupContents(this.terrainLayer);
     this.disposeGroupContents(this.airportLayer);
 
@@ -1707,9 +1713,17 @@ export class A320Scene {
         group.position.set(east, -airportElevationM, south);
 
         const geometry = makeProceduralTerrainGeometry(tileMeters, east, south, airportElevationM);
+        const terrainMaps = makePbrSurfaceMaps(tileX * 31 + tileY * 17);
+        terrainMaps.map.repeat.set(5, 5);
+        terrainMaps.roughness.repeat.set(7, 7);
+        terrainMaps.normal.repeat.set(7, 7);
         const material = new THREE.MeshStandardMaterial({
+          map: terrainMaps.map,
+          roughnessMap: terrainMaps.roughness,
+          normalMap: terrainMaps.normal,
+          normalScale: new THREE.Vector2(0.14, 0.14),
           vertexColors: true,
-          roughness: 1,
+          roughness: 0.98,
           metalness: 0,
           side: THREE.DoubleSide
         });
@@ -1731,6 +1745,11 @@ export class A320Scene {
       if (desired.has(key)) continue;
       this.tileGroups.delete(key);
       this.tileLoads.delete(key);
+      group.traverse(object => {
+        const mesh = object as THREE.Mesh;
+        const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+        for (const material of materials) this.oceanMaterials.delete(material as THREE.MeshPhysicalMaterial);
+      });
       this.terrainLayer.remove(group);
       disposeObjectTree(group);
     }
@@ -1788,11 +1807,27 @@ export class A320Scene {
           const index = (py * TILE_SIZE + px) * 4;
           const elevationM =
             (pixels[index] * 256 + pixels[index + 1] + pixels[index + 2] / 256) - 32768;
-          positions.setY(i, elevationM);
+          const east = positions.getX(i) + group.position.x;
+          const south = positions.getZ(i) + group.position.z;
+          const fineRidge = (ridgedMultifractal(east * 0.00072 + 21.4, south * 0.00072 - 14.2) - 0.42) * 2.8;
+          const localDetail = THREE.MathUtils.smoothstep(Math.hypot(east, south), 1450, 3600);
+          positions.setY(i, elevationM + fineRidge * localDetail);
         }
 
         positions.needsUpdate = true;
         geometry.computeVertexNormals();
+        // Build sea-surface triangles only where the streamed DEM is below
+        // the coastline threshold. Inland elevated terrain remains untouched.
+        const oceanGeometry = makeOceanGeometry(geometry, airportElevationM);
+        if (oceanGeometry) {
+          const oceanMaterial = makeOceanMaterial();
+          this.oceanMaterials.add(oceanMaterial);
+          const ocean = new THREE.Mesh(oceanGeometry, oceanMaterial);
+          ocean.name = "DEM-masked animated ocean";
+          ocean.frustumCulled = false;
+          ocean.renderOrder = 2;
+          group.add(ocean);
+        }
       } catch (error) {
         console.warn("Elevation unavailable; keeping procedural terrain relief.", tileX, tileY, error);
       }
@@ -1852,8 +1887,144 @@ export class A320Scene {
     }
   }
 
+  private updateEnvironmentCycle(dt: number): void {
+    const step = Math.max(0, Math.min(dt, 0.1));
+    this.elapsedSeconds += step;
+    this.weatherElapsedSeconds += step;
+    // A complete 24-hour day lasts fifteen real minutes, slow enough to feel
+    // cinematic but fast enough for a single session to show the transition.
+    this.dayClockHours = (this.dayClockHours + step * 24 / 900) % 24;
+    const phase = (this.weatherElapsedSeconds % 420) / 420;
+    const rainIn = THREE.MathUtils.smoothstep(phase, 0.30, 0.38);
+    const rainOut = 1 - THREE.MathUtils.smoothstep(phase, 0.57, 0.65);
+    const stormIn = THREE.MathUtils.smoothstep(phase, 0.55, 0.61);
+    const stormOut = 1 - THREE.MathUtils.smoothstep(phase, 0.67, 0.73);
+    const snowIn = THREE.MathUtils.smoothstep(phase, 0.77, 0.83);
+    const snowOut = 1 - THREE.MathUtils.smoothstep(phase, 0.93, 0.99);
+    this.rainStrength = Math.max(rainIn * rainOut, stormIn * stormOut * 0.96);
+    this.snowStrength = snowIn * snowOut;
+    const overcast = THREE.MathUtils.smoothstep(phase, 0.18, 0.38) *
+      (1 - THREE.MathUtils.smoothstep(phase, 0.89, 0.99));
+    this.cloudCoverage = THREE.MathUtils.clamp(0.13 + overcast * 0.72 + this.rainStrength * 0.18 + this.snowStrength * 0.08, 0.08, 0.98);
+
+    const solarAngle = (this.dayClockHours / 24) * Math.PI * 2 - Math.PI / 2;
+    const sunElevation = Math.sin(solarAngle);
+    const azimuth = this.dayClockHours / 24 * Math.PI * 2 + 0.85;
+    this.sunDirection.set(
+      Math.cos(azimuth) * Math.cos(solarAngle),
+      sunElevation,
+      Math.sin(azimuth) * Math.cos(solarAngle)
+    ).normalize();
+    const daylight = THREE.MathUtils.smoothstep(sunElevation, -0.16, 0.24);
+    const twilight = (1 - THREE.MathUtils.smoothstep(Math.abs(sunElevation), 0.04, 0.38)) *
+      (1 - daylight) * 0.8;
+    this.sunLight.position.copy(this.sunDirection).multiplyScalar(1100);
+    this.sunLight.color.setRGB(
+      0.92 + daylight * 0.08,
+      0.46 + daylight * 0.40,
+      0.36 + daylight * 0.48
+    );
+    this.sunLight.intensity = (0.025 + daylight * 1.52 + twilight * 0.34) *
+      (1 - this.cloudCoverage * 0.25) * (1 - this.rainStrength * 0.22);
+    this.hemisphereLight.color.setRGB(
+      0.035 + daylight * 0.57,
+      0.055 + daylight * 0.66,
+      0.12 + daylight * 0.72
+    );
+    this.hemisphereLight.groundColor.setRGB(
+      0.015 + daylight * 0.11,
+      0.025 + daylight * 0.16,
+      0.045 + daylight * 0.10
+    );
+    this.hemisphereLight.intensity = 0.20 + daylight * 0.72 + this.cloudCoverage * 0.16;
+
+    this.skyMaterial.uniforms["sunPosition"].value.copy(this.sunDirection);
+    this.skyMaterial.uniforms["turbidity"].value = 6.8 + this.cloudCoverage * 3.6;
+    this.skyMaterial.uniforms["rayleigh"].value = 1.55 + daylight * 1.45;
+    this.skyMaterial.uniforms["mieCoefficient"].value = 0.0022 + this.cloudCoverage * 0.006;
+    this.cloudUniforms.uTime.value = this.elapsedSeconds;
+    this.cloudUniforms.uCoverage.value = this.cloudCoverage;
+    this.cloudUniforms.uSunDirection.value.copy(this.sunDirection);
+    this.cloudUniforms.uCloudColor.value.setRGB(
+      0.20 + daylight * 0.52,
+      0.25 + daylight * 0.56,
+      0.37 + daylight * 0.58
+    );
+
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.setRGB(
+      0.018 + daylight * 0.42 + twilight * 0.16,
+      0.028 + daylight * 0.51 + twilight * 0.12,
+      0.065 + daylight * 0.62 + twilight * 0.10
+    );
+    fog.near = 5200 - this.rainStrength * 900;
+    fog.far = 24500 - this.cloudCoverage * 3600 - this.rainStrength * 2400;
+
+    const wetness = THREE.MathUtils.clamp(this.rainStrength * 0.92, 0, 0.92);
+    for (const material of this.wetSurfaces) {
+      material.roughness = THREE.MathUtils.lerp(0.94, 0.22, wetness);
+      material.clearcoat = 0.035 + wetness * 0.82;
+      material.clearcoatRoughness = 0.65 - wetness * 0.48;
+      material.envMapIntensity = 1.0 + wetness * 0.65;
+    }
+    for (const entry of this.nightMaterials) {
+      entry.material.emissiveIntensity = THREE.MathUtils.lerp(entry.day, entry.night, 1 - daylight);
+    }
+    for (const material of this.oceanMaterials) {
+      const uniforms = material.userData["oceanUniforms"] as { uOceanTime: { value: number } } | undefined;
+      if (uniforms) uniforms.uOceanTime.value = this.elapsedSeconds;
+    }
+    this.rainLines.visible = this.rainStrength > 0.015;
+    (this.rainLines.material as THREE.LineBasicMaterial).opacity = 0.34 * this.rainStrength;
+    this.snowPoints.visible = this.snowStrength > 0.015;
+    (this.snowPoints.material as THREE.PointsMaterial).opacity = 0.78 * this.snowStrength;
+    this.bloomPass.strength = 0.085 + (1 - daylight) * 0.025 + Math.max(this.rainStrength, this.snowStrength) * 0.012;
+    this.godRayPass.uniforms["uStrength"].value = daylight * (1 - this.cloudCoverage) * 0.62;
+  }
+
+  private updateWeatherParticles(dt: number): void {
+    const step = Math.max(0, Math.min(dt, 0.1));
+    this.weatherLayer.position.copy(this.camera.position);
+    if (this.rainStrength > 0.005) {
+      for (let i = 0; i < this.rainSpeeds.length; i++) {
+        const offset = i * 6;
+        let x = this.rainPositions[offset];
+        let y = this.rainPositions[offset + 1] - this.rainSpeeds[i] * step;
+        let z = this.rainPositions[offset + 2] + step * (8 + this.rainStrength * 6);
+        if (y < -62) {
+          y = 55 + Math.random() * 65;
+          x = (Math.random() - 0.5) * 180;
+          z = (Math.random() - 0.5) * 180;
+        }
+        x += step * 2.1;
+        this.rainPositions[offset] = x;
+        this.rainPositions[offset + 1] = y;
+        this.rainPositions[offset + 2] = z;
+        this.rainPositions[offset + 3] = x - 0.35;
+        this.rainPositions[offset + 4] = y - 2.8;
+        this.rainPositions[offset + 5] = z - 0.12;
+      }
+      (this.rainLines.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    }
+    if (this.snowStrength > 0.005) {
+      for (let i = 0; i < this.snowSpeeds.length; i++) {
+        const offset = i * 3;
+        this.snowPositions[offset] += Math.sin(this.elapsedSeconds * 0.35 + i) * step * 1.7;
+        this.snowPositions[offset + 1] -= this.snowSpeeds[i] * step;
+        this.snowPositions[offset + 2] += Math.cos(this.elapsedSeconds * 0.23 + i * 0.2) * step * 1.1;
+        if (this.snowPositions[offset + 1] < -58) {
+          this.snowPositions[offset + 1] = 58 + Math.random() * 72;
+          this.snowPositions[offset] = (Math.random() - 0.5) * 190;
+          this.snowPositions[offset + 2] = (Math.random() - 0.5) * 190;
+        }
+      }
+      (this.snowPoints.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
   update(state: FlightState, _dt: number): void {
     if (!this.origin || this.disposed) return;
+    this.updateEnvironmentCycle(_dt);
     const now = performance.now();
     const planeY = state.altitudeM - this.origin.elevationFt * 0.3048;
 
