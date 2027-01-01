@@ -465,12 +465,28 @@ export class A320Scene {
       nacelle.rotation.x = Math.PI / 2;
       nacelle.castShadow = true;
       engine.add(nacelle);
-      const intake = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.12, 12, 32), metal);
+      // Machined intake lip and pylon harden the nacelle silhouette.
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.7, 4.9), white);
+      pylon.position.set(0, 1.32, -0.05);
+      pylon.castShadow = true;
+      pylon.receiveShadow = true;
+      engine.add(pylon);
+      const intake = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.12, 16, 48), metal);
       intake.position.z = -3.78;
       engine.add(intake);
-      const fan = new THREE.Mesh(new THREE.CircleGeometry(1.28, 32), dark);
+      const intakeInner = new THREE.Mesh(new THREE.TorusGeometry(1.30, 0.035, 8, 40), dark);
+      intakeInner.position.z = -3.84;
+      engine.add(intakeInner);
+      const nacelleBand = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.035, 8, 40), metal);
+      nacelleBand.position.z = 3.2;
+      engine.add(nacelleBand);
+      const fan = new THREE.Mesh(new THREE.CircleGeometry(1.28, 40), dark);
       fan.position.z = -3.81;
       engine.add(fan);
+      const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.88, 24), metal);
+      spinner.rotation.x = -Math.PI / 2;
+      spinner.position.set(0, 0, -3.88);
+      engine.add(spinner);
       for (let i = 0; i < 12; i++) {
         const blade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.15, 0.08), metal);
         blade.position.set(Math.cos(i * Math.PI / 6) * 0.56, Math.sin(i * Math.PI / 6) * 0.56, -3.72);
@@ -577,6 +593,19 @@ export class A320Scene {
       registration.position.set(sign * 2.0, 0.0, 7.0);
       registration.rotation.y = sign * Math.PI / 2;
       this.aircraft.add(registration);
+    }
+
+    // Four subtly tapered flap-track fairings break up the otherwise flat
+    // wing underside and give the aircraft a more convincing machined profile.
+    for (const side of [-1, 1]) {
+      for (const [x, z] of [[9.6, 3.3], [13.4, 4.6]] as const) {
+        const fairing = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 3.2, 4, 10), white);
+        fairing.rotation.x = Math.PI / 2;
+        fairing.position.set(side * x, -0.44, z);
+        fairing.castShadow = true;
+        fairing.receiveShadow = true;
+        this.aircraft.add(fairing);
+      }
     }
 
     this.buildCockpit(dark, blue, metal);
@@ -1446,7 +1475,25 @@ export class A320Scene {
       this.lastScreenUpdateMs = now;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // Subtle camera-motion blur follows travel projected into the view plane.
+    // It is a screen-space approximation rather than a full velocity buffer.
+    const cameraTravel = this.hasPreviousCamera ? this.camera.position.distanceTo(this.previousCameraPosition) : 0;
+    const cameraTurn = this.hasPreviousCamera
+      ? 2 * Math.acos(THREE.MathUtils.clamp(Math.abs(this.camera.quaternion.dot(this.previousCameraQuaternion)), 0, 1))
+      : 0;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const movement = this.camera.position.clone().sub(this.previousCameraPosition);
+    const blurDirection = new THREE.Vector2(movement.dot(right), -movement.dot(up));
+    if (blurDirection.lengthSq() > 1e-8) blurDirection.normalize();
+    this.motionBlurPass.uniforms["uDirection"].value.copy(blurDirection);
+    this.motionBlurPass.uniforms["uStrength"].value = THREE.MathUtils.clamp(
+      cameraTravel * 0.00105 + cameraTurn * 0.038, 0, 0.018
+    );
+    this.previousCameraPosition.copy(this.camera.position);
+    this.previousCameraQuaternion.copy(this.camera.quaternion);
+    this.hasPreviousCamera = true;
+    this.composer.render(_dt);
 
     const originCos = Math.max(0.08, Math.cos(this.origin.latitude * Math.PI / 180));
     const currentLat = this.origin.latitude + state.north / 110540;
@@ -1509,6 +1556,7 @@ export class A320Scene {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(width, height, false);
+    this.composer.setSize(width, height);
     this.camera.aspect = width / Math.max(height, 1);
     this.camera.updateProjectionMatrix();
   };
@@ -1523,6 +1571,8 @@ export class A320Scene {
     this.disposeGroupContents(this.effectLayer);
     this.disposeGroupContents(this.aircraft);
     this.scene.environment?.dispose();
+    this.ssrPass?.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }
