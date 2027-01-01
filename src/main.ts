@@ -62,8 +62,8 @@ app.innerHTML = `
     <div id="flight-content" class="drawer-content">
       <div class="section-caption">ROUTE SETUP <span>01 / FMS</span></div>
       <div class="field-grid">
-        <label>DEPARTURE ICAO<input id="dep-input" list="airport-options" value="VOBL" autocomplete="off"></label>
-        <label>DESTINATION ICAO<input id="dest-input" list="airport-options" value="VIDP" autocomplete="off"></label>
+        <label>DEPARTURE ICAO<input id="dep-input" list="airport-options" value="AURA" autocomplete="off"></label>
+        <label>DESTINATION ICAO<input id="dest-input" list="airport-options" value="LYRA" autocomplete="off"></label>
         <label>DEPARTURE RUNWAY<input id="runway-input" list="runway-options" placeholder="AUTO"></label>
         <label>CRUISE LEVEL (FL)<input id="cruise-input" type="number" min="50" max="390" step="10" value="350"></label>
         <label>CALLSIGN<input id="callsign-input" maxlength="8" value="AIB320"></label>
@@ -83,11 +83,11 @@ app.innerHTML = `
       <p class="micro-note">Planning data is for simulation use. Runway availability, procedures, weather, NOTAMs and clearances are not verified for real-world operations.</p>
     </div>
     <div id="airports-content" class="drawer-content hidden">
-      <div class="section-caption">WORLDWIDE AERODROMES <span id="airport-count">LOADING</span></div>
+      <div class="section-caption">AURELIA AIRPORT NETWORK <span id="airport-count">LOADING</span></div>
       <input id="airport-search" class="search-input" placeholder="Search ICAO, IATA, airport or city…" autocomplete="off">
       <div class="airport-filter"><button class="filter-chip active" data-filter="all">ALL TYPES</button><button class="filter-chip" data-filter="large_airport">LARGE</button><button class="filter-chip" data-filter="medium_airport">MEDIUM</button><button class="filter-chip" data-filter="small_airport">SMALL</button></div>
       <div id="airport-results" class="airport-results"></div>
-      <div class="micro-note" id="airport-source">Data source: OurAirports community dataset. Select an airport to use as departure or destination.</div>
+      <div class="micro-note" id="airport-source">A custom procedural region with twelve selectable airports, regional highways, terrain and cities.</div>
     </div>
     <div id="systems-content" class="drawer-content hidden">
       <div class="section-caption">FLIGHT DECK CONTROLS <span>02 / ECAM</span></div>
@@ -134,7 +134,7 @@ app.innerHTML = `
   </div>
 
   <div class="bottom-status">
-    <span id="route-status">VOBL → VIDP</span><i></i><span id="flight-clock">00:00:00</span><i></i><span id="world-status">TERRAIN STREAMING</span><i></i><span id="environment-status">SIM 16:36 · DAY / CLEAR</span>
+    <span id="route-status">VOBL → VIDP</span><i></i><span id="flight-clock">00:00:00</span><i></i><span id="world-status">AURELIA WORLD GENERATING</span><i></i><span id="environment-status">SIM 16:36 · DAY / CLEAR</span>
     <span class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · Elevation © AWS Terrain Tiles</span>
   </div>
 
@@ -146,8 +146,8 @@ app.innerHTML = `
 const canvas = document.querySelector<HTMLCanvasElement>("#sim-canvas")!;
 const world = new A320Scene(canvas);
 const airports = new AirportRepository();
-let departure = airports.find("VOBL")!;
-let destination = airports.find("VIDP")!;
+let departure = airports.find("AURA")!;
+let destination = airports.find("LYRA")!;
 let waypoints: Airport[] = [];
 let runwayHeading = 0;
 let cameraMode: CameraMode = "chase";
@@ -277,9 +277,9 @@ async function applyFlightPlan(reset = true): Promise<void> {
   text("route-status", `${departure.ident} → ${destination.ident}`);
   atc.reset();
   atc.say(`${input("callsign-input").value || "AIB320"}, flight plan loaded. Departure ${departure.ident}, destination ${destination.ident}.`);
-  text("world-status", "AIRPORT SCENERY READY · TERRAIN STREAMING");
+  text("world-status", "AURELIA WORLD READY · VIEW STREAMING");
   void world.setOrigin(departure, airports.airports, runwayHeading).then(() => {
-    text("world-status", "TERRAIN LOADED OR PROCEDURAL FALLBACK ACTIVE");
+    text("world-status", "AURELIA WORLD BUILT · TRAFFIC ACTIVE");
   });
   toast(`Flight plan loaded · ${departure.ident} to ${destination.ident}`);
 }
@@ -288,7 +288,7 @@ function openDrawer(name: "flight" | "airports" | "systems"): void {
   $("drawer").classList.add("open");
   ["flight", "airports", "systems"].forEach(id => $(`${id}-content`).classList.toggle("hidden", id !== name));
   text("drawer-title", name === "flight" ? "Flight plan" : name === "airports" ? "Airport directory" : "Aircraft systems");
-  text("drawer-eyebrow", name === "flight" ? "FLIGHT MANAGEMENT" : name === "airports" ? "GLOBAL AERODROMES" : "SYSTEMS / ECAM");
+  text("drawer-eyebrow", name === "flight" ? "FLIGHT MANAGEMENT" : name === "airports" ? "AURELIA REGION" : "SYSTEMS / ECAM");
   if (name === "airports") renderAirportResults(input("airport-search").value);
 }
 
@@ -670,7 +670,7 @@ function boot(): void {
       void world.setOrigin(departure, airports.airports, runwayHeading);
       routeSummary();
     });
-    text("world-status", "AIRPORT DATABASE READY · SCENERY STREAMING");
+    text("world-status", "AURELIA NETWORK READY · WORLD STREAMING");
   });
   world.renderer.domElement.addEventListener("webglcontextlost", (e: Event) => {
     e.preventDefault();
