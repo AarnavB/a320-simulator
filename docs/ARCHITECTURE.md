@@ -6,11 +6,10 @@ The application is a static Vite site. The browser owns rendering, input, simula
 
 - `src/main.ts`: application shell, Flight Plan / Airports / Systems drawers, HUD, keyboard/gamepad input, Web Audio and speech-synthesis ATC cues.
 - `src/scene.ts`: Three.js scene, procedural aircraft/cockpit, displays, airport buildings/ground facilities, instanced vegetation, camera modes, local terrain mesh/tiles, airport beacons and atmospheric effects.
-- `src/airport-data.worker.ts`: worker-side downloads and parsing for worldwide airport and runway CSV datasets.
 - `src/simulation.ts`: deterministic 120 Hz local-frame rigid-body model with body-axis translational velocity, angular rates, gravity resolution, provisional aerodynamic forces/moments, engine spool, flap/gear/spoiler effects, basic AP/A-THR assistance, IAS/TAS, stall/overspeed flags and simplified runway contact/touchdown gates.
 - `src/simulation.test.ts`: Vitest regression tests for fixed-step frame-rate independence, engine/thrust behaviour, parking-brake hold, takeoff rotation, reset behaviour, input clamping and airspeed outputs.
 - `src/airports.test.ts`: airport code/name lookup, bounded search results and CSV quoting regression tests.
-- `src/airports.ts`: CSV parsing, airport/runway models, searchable worldwide airport directory, fallback airport list, great-circle distance and bearing helpers.
+- `src/airports.ts`: fixed Aurelia airport and runway catalogue, searchable twelve-airport network, great-circle distance and bearing helpers.
 - `src/style.css`: responsive glass-panel flight-deck interface and control styling.
 
 ## Data pipeline
