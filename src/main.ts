@@ -372,8 +372,9 @@ function onCockpitAction(action: string): void {
 function setCamera(mode: CameraMode): void {
   cameraMode = mode;
   world.setCamera(mode);
+  document.body.classList.toggle("camera-cockpit", mode === "cockpit");
   document.querySelectorAll<HTMLElement>("[data-camera]").forEach(b => b.classList.toggle("selected", b.dataset.camera === mode));
-  toast(mode === "cockpit" ? "Flight deck camera" : mode === "tower" ? "Tower camera" : "External chase camera");
+  toast(mode === "cockpit" ? "Flight deck camera · immersive HUD" : mode === "tower" ? "Tower camera" : "External chase camera");
 }
 
 function handleKeys(event: KeyboardEvent, down: boolean): void {
@@ -661,7 +662,14 @@ function boot(): void {
   }).then(() => {
     renderDatalist();
     renderAirportResults(input("airport-search").value);
-    void refreshRunways().then(() => routeSummary());
+    void refreshRunways().then(() => {
+      // Re-align the initial aircraft state with the selected runway once the
+      // runway database has supplied its real heading and airport elevation.
+      sim.setAirport(departure.elevationFt, runwayHeading);
+      sim.state.targetHeadingDeg = runwayHeading;
+      void world.setOrigin(departure, airports.airports, runwayHeading);
+      routeSummary();
+    });
     text("world-status", "AIRPORT DATABASE READY · SCENERY STREAMING");
   });
   world.renderer.domElement.addEventListener("webglcontextlost", (e: Event) => {
