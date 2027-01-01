@@ -229,3 +229,415 @@ body.camera-cockpit .quickbar:focus-within {
   .bottom-status span:nth-of-type(n+3), .bottom-status i:nth-of-type(n+2) { display: none; }
   .drawer { top: 70px; bottom: 65px; left: 7px; width: calc(100vw - 14px); }
 }
+
+
+/* --------------------------------------------------------------------------
+   FLIGHT DECK / FLOATING ISLANDS
+   The viewport belongs to the aircraft. Controls sit on lightweight islands,
+   not a full-width opaque dashboard.
+   -------------------------------------------------------------------------- */
+:root {
+  --island-bg: rgba(8, 20, 31, .76);
+  --island-border: rgba(205, 229, 242, .14);
+  --island-shadow: 0 18px 58px rgba(1, 8, 14, .30), 0 2px 10px rgba(1, 8, 14, .18);
+  --island-radius: 24px;
+  --text-soft: #a5b8c5;
+}
+#app { isolation: isolate; }
+#sim-canvas { filter: none; }
+.vignette {
+  background: radial-gradient(ellipse at 50% 50%, transparent 56%, rgba(3, 11, 18, .13) 100%);
+}
+.glass {
+  background: var(--island-bg);
+  border: 1px solid var(--island-border);
+  border-radius: var(--island-radius);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  box-shadow: var(--island-shadow);
+}
+.topbar {
+  inset: 18px 20px auto;
+  height: auto;
+  min-height: 54px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+.topbar .brand, .topbar .top-actions { pointer-events: auto; }
+.brand {
+  gap: 11px;
+  padding: 8px 16px 8px 12px;
+  border-radius: 999px;
+  background: rgba(8, 20, 31, .72);
+  border-color: rgba(210, 232, 244, .15);
+  box-shadow: 0 12px 40px rgba(0,0,0,.22);
+}
+.brand-mark { font-size: 25px; letter-spacing: -1.8px; }
+.brand-mark span { font-size: 27px; }
+.brand-copy strong {
+  font: 700 11px Inter, sans-serif;
+  letter-spacing: 1.35px;
+  line-height: 1.2;
+}
+.brand-copy small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  color: #a5b9c5;
+  font: 8px "DM Mono", monospace;
+  letter-spacing: .45px;
+}
+.brand-copy small i { color: #648093; font-style: normal; }
+.top-actions {
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(8, 20, 31, .74);
+  border-color: rgba(210,232,244,.15);
+  box-shadow: 0 12px 40px rgba(0,0,0,.22);
+}
+.sim-state {
+  margin: 0 5px 0 7px;
+  padding: 8px 10px;
+  border-radius: 999px;
+  background: rgba(240, 196, 119, .10);
+  font: 600 8px "DM Mono", monospace;
+  letter-spacing: .75px;
+  white-space: nowrap;
+}
+.sim-state.airborne { background: rgba(123,213,175,.10); }
+.sim-state i { width: 6px; height: 6px; }
+.top-button {
+  border: 0;
+  padding: 10px 13px;
+  border-radius: 999px;
+  background: transparent;
+  color: #c6d5de;
+  font: 600 9px Inter, sans-serif;
+  letter-spacing: .15px;
+  white-space: nowrap;
+}
+.top-button span { margin-right: 5px; }
+.top-button:hover, .top-button.selected {
+  color: #f4fbff;
+  background: rgba(124, 201, 229, .14);
+}
+.icon-button { width: 37px; height: 37px; padding: 0; font-size: 17px; }
+
+.hud-left, .hud-right {
+  top: 98px;
+  z-index: 3;
+  padding: 19px;
+  border-radius: 25px;
+}
+.hud-left { left: 22px; width: 270px; }
+.hud-right { right: 22px; width: 260px; }
+.hud-title {
+  color: #91a9b9;
+  font: 600 8px "DM Mono", monospace;
+  letter-spacing: 1.1px;
+}
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #86d9bb;
+  font: 600 7px "DM Mono", monospace;
+  letter-spacing: .75px;
+}
+.live-badge .live-dot { width: 5px; height: 5px; }
+.primary-readout { margin-top: 12px; }
+.hud-big {
+  margin: 0;
+  gap: 8px;
+  font: 600 66px/.92 "Barlow Condensed", sans-serif;
+  letter-spacing: -1.1px;
+}
+.hud-big small { font: 600 11px "DM Mono", monospace; }
+.hud-label {
+  margin-top: 7px;
+  color: #8199a8;
+  font: 7px "DM Mono", monospace;
+  letter-spacing: .85px;
+}
+.hud-grid {
+  gap: 8px;
+  margin-top: 17px;
+  padding: 14px 0 0;
+  border-top: 1px solid rgba(188, 214, 229, .11);
+}
+.hud-grid div {
+  padding: 10px 11px;
+  border: 1px solid rgba(205,229,242,.075);
+  border-radius: 14px;
+  background: rgba(222, 241, 250, .045);
+}
+.hud-grid div span {
+  color: #8199a8;
+  font-size: 7px;
+  letter-spacing: .65px;
+}
+.hud-grid strong {
+  color: #eef7fb;
+  font: 600 22px "Barlow Condensed", sans-serif;
+}
+.hud-grid small { color: #9ab2c0; font-size: 7px; }
+.attitude-strip {
+  gap: 5px;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  color: #a9bdc9;
+  font: 7px "DM Mono", monospace;
+}
+.attitude-strip span {
+  flex: 1;
+  text-align: center;
+  padding: 7px 4px;
+  border-radius: 999px;
+  background: rgba(220,240,249,.055);
+}
+.system-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 12px rgba(123,213,175,.7);
+}
+.system-row {
+  padding: 8px 0;
+  border-bottom-color: rgba(188,214,229,.085);
+  color: #91a8b6;
+  font: 7px "DM Mono", monospace;
+  letter-spacing: .4px;
+}
+.system-row:first-of-type { margin-top: 8px; }
+.system-row strong { color: #e2edf2; font-size: 8px; }
+.warning-line {
+  margin-top: 12px;
+  padding: 9px 10px;
+  border-radius: 999px;
+  background: rgba(83, 177, 140, .10);
+  border-color: rgba(123,213,175,.20);
+  font: 7px "DM Mono", monospace;
+  letter-spacing: .45px;
+}
+
+.quickbar {
+  bottom: 22px;
+  z-index: 5;
+  gap: 3px;
+  padding: 7px;
+  border-radius: 22px;
+  background: rgba(8,20,31,.82);
+}
+.quickbar button {
+  min-width: 70px;
+  padding: 9px 10px 8px;
+  border-radius: 15px;
+  transition: background .18s ease, transform .18s ease, color .18s ease;
+}
+.quickbar button:hover, .quickbar button.selected {
+  background: rgba(120, 205, 235, .14);
+  transform: translateY(-1px);
+}
+.quickbar b {
+  color: #a8dff1;
+  font: 600 17px "Inter", sans-serif;
+  letter-spacing: 0;
+}
+.quickbar small {
+  color: #95aab6;
+  font: 7px "DM Mono", monospace;
+  letter-spacing: .3px;
+}
+.atc-panel {
+  left: 22px;
+  bottom: 22px;
+  width: 310px;
+  border-radius: 21px;
+}
+.atc-head {
+  padding: 11px 14px;
+  background: rgba(3,12,20,.22);
+  border-bottom: 1px solid rgba(188,214,229,.09);
+}
+.atc-head b { font: 600 8px Inter, sans-serif; letter-spacing: .8px; }
+.atc-head span:nth-child(3) { font-size: 7px; }
+.atc-head button {
+  padding: 5px 7px;
+  border-radius: 999px;
+  background: rgba(220,240,249,.07);
+  font-size: 7px;
+}
+.atc-log { max-height: 92px; padding: 6px 14px 11px; }
+.atc-log p { font: 8px/1.55 "DM Mono", monospace; color: #c2d1da; }
+.atc-log time { color: #8dd7ed; }
+.flight-controls {
+  right: 22px;
+  bottom: 22px;
+  width: 286px;
+  padding: 15px 17px 14px;
+  border-radius: 21px;
+}
+.control-heading {
+  color: #a0b3bf;
+  font: 600 8px Inter, sans-serif;
+  letter-spacing: .8px;
+}
+.control-heading strong { font: 600 10px "DM Mono", monospace; }
+.flight-controls input[type=range] {
+  display: block;
+  height: 18px;
+  margin: 12px 0 10px;
+  accent-color: #85d7f1;
+  cursor: pointer;
+}
+.control-buttons { gap: 6px; }
+.control-buttons button {
+  padding: 7px 9px;
+  border: 1px solid rgba(198,225,239,.13);
+  border-radius: 999px;
+  background: rgba(220,240,249,.055);
+  color: #c3d3dc;
+  font: 7px "DM Mono", monospace;
+  transition: background .18s ease, border-color .18s ease;
+}
+.control-buttons button:hover {
+  background: rgba(120,205,235,.13);
+  border-color: rgba(130,215,240,.3);
+}
+.control-buttons strong { padding: 0 3px; font: 600 10px "DM Mono", monospace; }
+.control-buttons em { color: #91dcbf; }
+.bottom-status { display: none !important; }
+
+.drawer {
+  top: 90px;
+  bottom: 100px;
+  left: 22px;
+  border-radius: 25px;
+  background: rgba(7, 19, 30, .92);
+  box-shadow: 0 24px 80px rgba(0,0,0,.45);
+}
+.drawer-head { padding: 20px 22px 16px; }
+.close-button { border-radius: 50%; }
+.drawer input, .route-card, .airport-row, .system-tile,
+.filter-chip, .small-action, .primary-action, .route-node {
+  border-radius: 13px;
+}
+.drawer input { background: rgba(2,10,17,.48); padding: 12px 13px; }
+.primary-action { border-radius: 999px; padding: 14px 17px; }
+.small-action { border-radius: 999px; }
+.airport-actions button { border-radius: 999px; }
+.filter-chip { border-radius: 999px; padding: 7px 11px; }
+.system-tile { border-radius: 16px; }
+.key-grid kbd { border-radius: 8px; }
+.toast {
+  top: 88px;
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: rgba(8,20,31,.92);
+  box-shadow: var(--island-shadow);
+  font: 9px "DM Mono", monospace;
+}
+.crash-card { border-radius: 25px; }
+.crash-card button, .paused-overlay button {
+  border-radius: 999px;
+}
+.paused-overlay { border-radius: 0; }
+
+/* Cockpit camera is intentionally clean; external flight islands stay in the
+   world view and collapse away when seated inside the flight deck. */
+body.camera-cockpit .hud-left,
+body.camera-cockpit .hud-right,
+body.camera-cockpit .atc-panel,
+body.camera-cockpit .flight-controls,
+body.camera-cockpit .bottom-status,
+body.camera-cockpit .vignette {
+  display: none !important;
+}
+body.camera-cockpit .topbar {
+  inset: 12px 14px auto;
+  height: auto;
+  background: transparent;
+  border: 0;
+}
+body.camera-cockpit .top-actions { opacity: .16; transition: opacity .2s ease; }
+body.camera-cockpit .top-actions:hover,
+body.camera-cockpit .top-actions:focus-within { opacity: 1; }
+body.camera-cockpit .quickbar {
+  opacity: .20;
+  transform: translate(-50%, 74%);
+  transition: opacity .2s ease, transform .2s ease;
+}
+body.camera-cockpit .quickbar:hover,
+body.camera-cockpit .quickbar:focus-within {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 1050px) {
+  .topbar { inset: 12px 12px auto; }
+  .hud-left { left: 12px; width: 235px; }
+  .hud-right { right: 12px; width: 228px; }
+  .atc-panel { left: 12px; width: 280px; bottom: 14px; }
+  .flight-controls { right: 12px; width: 260px; bottom: 14px; }
+  .quickbar { bottom: 14px; }
+}
+@media (max-width: 720px) {
+  .topbar { gap: 7px; align-items: flex-start; }
+  .brand { padding: 7px 11px; }
+  .brand-copy small { display: none; }
+  .brand-mark { font-size: 21px; }
+  .brand-mark span { font-size: 23px; }
+  .top-actions { gap: 2px; padding: 4px; }
+  .top-actions .top-button:not(.icon-button) { display: none; }
+  .sim-state { margin: 0 2px; padding: 7px 8px; font-size: 7px; }
+  .hud-left, .hud-right { top: 78px; width: calc(50vw - 18px); padding: 12px; border-radius: 19px; }
+  .hud-left { left: 8px; }
+  .hud-right { right: 8px; }
+  .hud-big { font-size: 48px; }
+  .hud-grid { gap: 5px; margin-top: 11px; padding-top: 10px; }
+  .hud-grid div { padding: 7px; border-radius: 10px; }
+  .hud-grid strong { font-size: 17px; }
+  .hud-grid div span { font-size: 6px; }
+  .attitude-strip { display: none; }
+  .system-row { padding: 6px 0; font-size: 6px; }
+  .system-row strong { font-size: 7px; }
+  .warning-line { padding: 7px 5px; font-size: 6px; }
+  .atc-panel { left: 8px; bottom: 75px; width: calc(50vw - 13px); border-radius: 16px; }
+  .atc-head { padding: 8px 9px; gap: 5px; }
+  .atc-head b { font-size: 7px; }
+  .atc-head span:nth-child(3) { display: none; }
+  .atc-log { max-height: 55px; padding: 4px 9px 7px; }
+  .atc-log p { font-size: 7px; }
+  .flight-controls { right: 8px; bottom: 75px; width: calc(50vw - 13px); padding: 10px; border-radius: 16px; }
+  .control-buttons { gap: 4px; }
+  .control-buttons button { padding: 6px 7px; font-size: 6px; }
+  .quickbar { bottom: 8px; padding: 5px; border-radius: 17px; gap: 1px; }
+  .quickbar button { min-width: 45px; padding: 6px 4px; border-radius: 12px; }
+  .quickbar b { font-size: 14px; }
+  .quickbar small { font-size: 5px; }
+  .drawer { top: 72px; bottom: 68px; left: 7px; width: calc(100vw - 14px); border-radius: 20px; }
+}
+@media (max-width: 390px) {
+  .brand-copy { display: none; }
+  .hud-left, .hud-right { padding: 9px; }
+  .hud-title { font-size: 6px; }
+  .hud-big { font-size: 42px; }
+  .hud-grid div { padding: 6px 5px; }
+  .hud-grid strong { font-size: 15px; }
+  .atc-panel { bottom: 70px; }
+  .flight-controls { bottom: 70px; }
+  .quickbar button { min-width: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quickbar button, .top-button, .control-buttons button,
+  body.camera-cockpit .quickbar, body.camera-cockpit .top-actions {
+    transition: none !important;
+  }
+}
