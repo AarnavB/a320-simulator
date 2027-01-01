@@ -388,8 +388,11 @@ export class A320Scene {
     baseY: number;
   }> = [];
   private readonly mainGearAssemblies: Array<{ group: THREE.Group; side: number }> = [];
+  private readonly mainGearDoors: Array<{ group: THREE.Group; side: number }> = [];
   private noseGearAssembly?: THREE.Group;
+  private readonly noseGearDoors: THREE.Group[] = [];
   private readonly antiCollisionBeacons: THREE.Mesh[] = [];
+  private readonly landingLights: THREE.SpotLight[] = [];
   private readonly collisionMeshes: THREE.Mesh[] = [];
   private readonly smoke: THREE.Points;
   private smokePositions: Float32Array;
@@ -705,7 +708,12 @@ export class A320Scene {
     const controlSkin = new THREE.MeshPhysicalMaterial({ color: 0xdfe5e8, roughness: 0.42, metalness: 0.16, clearcoat: 0.34, side: THREE.DoubleSide });
 
     // Main body is a single multi-station loft at the 37.57 m A320neo length.
-    const fuselage = new THREE.Mesh(createFuselageGeometry(A320_FUSELAGE_STATIONS, 64), skin);
+    const fuselage = new THREE.Mesh(
+      createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, {
+        zMin: -15.45, zMax: -14.95, angleMin: 0.38, angleMax: 2.76
+      }),
+      skin
+    );
     fuselage.name = "Watertight A320neo fuselage loft";
     fuselage.castShadow = true;
     fuselage.receiveShadow = true;
@@ -981,9 +989,15 @@ export class A320Scene {
       this.aircraft.add(gear);
       this.mainGearAssemblies.push({ group: gear, side });
 
-      const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.075, 2.1), white);
+      const door = new THREE.Group();
+      door.name = `${side < 0 ? "Left" : "Right"} main gear bay door`;
       door.position.set(side * 5.15, -1.91, 4.62);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 1.78), white);
+      panel.castShadow = true;
+      door.add(panel);
       this.aircraft.add(door);
+      this.mainGearDoors.push({ group: door, side });
+      this.collisionMeshes.push(panel);
     }
     const noseGear = new THREE.Group();
     noseGear.name = "Steerable retractable nose gear";
@@ -996,7 +1010,7 @@ export class A320Scene {
     noseGear.add(fork);
     const noseWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.40, 0.25, 32), rubber);
     noseWheel.rotation.z = Math.PI / 2;
-    noseWheel.position.set(0, -1.80, 0);
+    noseWheel.position.set(0, -2.15, 0);
     noseWheel.castShadow = true;
     noseGear.add(noseWheel);
     this.wheelMeshes.push(noseWheel);
@@ -1007,23 +1021,31 @@ export class A320Scene {
     this.aircraft.add(noseGear);
     this.noseGearAssembly = noseGear;
 
-    // Nose and main bay panels close flush when the landing gear retracts.
-    const noseDoors = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.055, 2.3), white);
-    noseDoors.position.set(0, -1.96, -12.1);
-    this.aircraft.add(noseDoors);
+    // Nose-gear bay doors hinge open for extension and close flush for flight.
+    const noseDoor = new THREE.Group();
+    noseDoor.position.set(0, -1.94, -12.1);
+    const noseDoorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.055, 1.55), white);
+    noseDoorPanel.castShadow = true;
+    noseDoor.add(noseDoorPanel);
+    this.aircraft.add(noseDoor);
+    this.noseGearDoors.push(noseDoor);
+    this.collisionMeshes.push(noseDoorPanel);
 
     // Wing and fuselage access details: windows, door outlines and static ports.
-    const passengerWindow = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 16, 12),
-      new THREE.MeshPhysicalMaterial({ color: 0x0a2230, metalness: 0.12, roughness: 0.09, clearcoat: 1 })
-    );
+    const passengerWindowGeometry = new THREE.SphereGeometry(1, 16, 12);
+    const passengerWindowMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x0a2230, metalness: 0.12, roughness: 0.09, clearcoat: 1
+    });
+    const passengerWindows = new THREE.InstancedMesh(passengerWindowGeometry, passengerWindowMaterial, 50);
+    const windowDummy = new THREE.Object3D();
+    let windowIndex = 0;
     for (const side of [-1, 1]) {
       for (let index = 0; index < 25; index++) {
-        const z = -8.55 + index * 0.84;
-        const window = new THREE.Mesh(passengerWindow.geometry, passengerWindow.material);
-        window.scale.set(0.038, 0.105, 0.15);
-        window.position.set(side * 1.89, 0.38, z);
-        this.aircraft.add(window);
+        const z = -5.55 + index * 0.84;
+        windowDummy.position.set(side * 1.89, 0.38, z);
+        windowDummy.scale.set(0.038, 0.105, 0.15);
+        windowDummy.updateMatrix();
+        passengerWindows.setMatrixAt(windowIndex++, windowDummy.matrix);
       }
       const doorOutline = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.45, 0.92), metal);
       doorOutline.position.set(side * 1.92, 0.12, -7.55);
@@ -1036,8 +1058,9 @@ export class A320Scene {
       staticPort.rotation.y = side * Math.PI / 2;
       this.aircraft.add(staticPort);
     }
-    passengerWindow.geometry.dispose();
-    (passengerWindow.material as THREE.Material).dispose();
+    passengerWindows.instanceMatrix.needsUpdate = true;
+    passengerWindows.castShadow = false;
+    this.aircraft.add(passengerWindows);
 
     // Flight-deck windshield glazing and mullions are integrated into the nose.
     for (let pane = 0; pane < 4; pane++) {
@@ -1087,7 +1110,7 @@ export class A320Scene {
     const seatDummy = new THREE.Object3D();
     let seatIndex = 0;
     for (let row = 0; row < 29; row++) {
-      const z = -6.9 + row * 0.83;
+      const z = -2.8 + row * 0.68;
       for (const x of [-1.28, -0.84, -0.40, 0.40, 0.84, 1.28]) {
         seatDummy.position.set(x, -0.96, z);
         seatDummy.rotation.y = Math.PI;
@@ -1111,6 +1134,25 @@ export class A320Scene {
     // the 3.95 m pressure shell. The eye point is aft of the windshield and
     // forward of the main instrument panel.
     this.buildCockpit(darkBlue, metal, glass);
+
+    // Dual retractable landing lights are mounted just aft of the nose radome.
+    for (const side of [-1, 1]) {
+      const lens = new THREE.Mesh(
+        new THREE.SphereGeometry(0.12, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xe8f3ff, emissive: 0xcadfff, emissiveIntensity: 0.02 })
+      );
+      lens.scale.set(1.35, 0.75, 0.42);
+      lens.position.set(side * 0.88, -0.36, -16.7);
+      this.aircraft.add(lens);
+      const target = new THREE.Object3D();
+      target.position.set(side * 1.35, -1.25, -52);
+      this.aircraft.add(target);
+      const light = new THREE.SpotLight(0xddeeff, 0, 105, Math.PI / 5.5, 0.55, 1.4);
+      light.position.copy(lens.position);
+      light.target = target;
+      this.aircraft.add(light);
+      this.landingLights.push(light);
+    }
     this.aircraft.userData["collisionMeshes"] = this.collisionMeshes;
     this.aircraft.userData["groundContactLayout"] = [
       { role: "nose", x: 0, y: -2.55, z: -12.2, radius: 0.40 },
@@ -1139,21 +1181,21 @@ export class A320Scene {
 
     // Main instrument panel with four primary flight/navigation displays and
     // the two central ECAM screens in their own column.
-    const mainPanel = new THREE.Mesh(new THREE.BoxGeometry(3.66, 1.22, 0.42), panelEdge);
-    mainPanel.position.set(0, 0.66, -11.03);
+    const mainPanel = new THREE.Mesh(new THREE.BoxGeometry(3.66, 1.56, 0.42), panelEdge);
+    mainPanel.position.set(0, 0.50, -11.03);
     mainPanel.rotation.x = -0.08;
     cockpit.add(mainPanel);
     const screens = [
-      { x: -1.28, y: 0.76, kind: "PFD" },
-      { x: -0.43, y: 0.76, kind: "ND" },
-      { x: 0.43, y: 0.76, kind: "ND" },
-      { x: 1.28, y: 0.76, kind: "PFD" },
-      { x: 0, y: 0.04, kind: "ECAM" },
-      { x: 0, y: 1.47, kind: "ECAM" }
+      { x: -1.28, y: 0.78, kind: "PFD" },
+      { x: -0.43, y: 0.78, kind: "ND" },
+      { x: 0.43, y: 0.78, kind: "ND" },
+      { x: 1.28, y: 0.78, kind: "PFD" },
+      { x: -0.40, y: 0.08, kind: "ECAM" },
+      { x: 0.40, y: 0.08, kind: "ECAM" }
     ];
     for (const p of screens) {
-      const width = p.kind === "ECAM" ? 0.78 : 0.74;
-      const height = p.kind === "ECAM" ? 0.55 : 0.60;
+      const width = p.kind === "ECAM" ? 0.70 : 0.74;
+      const height = p.kind === "ECAM" ? 0.52 : 0.60;
       const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.085, height + 0.085, 0.105), dark);
       frame.position.set(p.x, p.y, -10.78);
       cockpit.add(frame);
@@ -1225,7 +1267,7 @@ export class A320Scene {
       stick.position.set(side * 1.48, -0.60, -7.0);
       stick.rotation.z = -side * 0.09;
       cockpit.add(stick);
-      const stickGrip = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.15, 0.13), darkBlue);
+      const stickGrip = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.15, 0.13), blue);
       stickGrip.position.set(side * 1.48, -0.30, -7.0);
       cockpit.add(stickGrip);
       this.registerClickable(stickGrip, "sidestick");
@@ -2879,7 +2921,7 @@ export class A320Scene {
     }
   }
 
-  update(state: FlightState, _dt: number): void {
+  update(state: FlightState, _dt: number, controls?: FlightControls): void {
     if (!this.origin || this.disposed) return;
     this.updateEnvironmentCycle(_dt);
     const now = performance.now();
@@ -2892,6 +2934,8 @@ export class A320Scene {
     this.aircraft.rotation.y = -THREE.MathUtils.degToRad(state.headingDeg);
     this.aircraft.rotation.x = THREE.MathUtils.degToRad(state.pitchDeg);
     this.aircraft.rotation.z = -THREE.MathUtils.degToRad(state.bankDeg);
+
+    if (controls) this.animateAircraftSystems(controls, state, _dt);
 
     // Spin visible gear wheels from the same per-wheel contact solution used by
     // the ground model. This is a visual average; individual wheel speeds remain
@@ -2930,9 +2974,9 @@ export class A320Scene {
       // Place the eye point inside the flight deck, just aft of the windscreen,
       // and derive both eye position and forward/up vectors from the aircraft pose.
       // This avoids the old world-axis offsets that put the camera outside the cabin.
-      const eye = this.aircraft.localToWorld(new THREE.Vector3(0, 1.52, -9.55));
-      const look = this.aircraft.localToWorld(new THREE.Vector3(0, 1.48, -42));
-      const up = this.aircraft.localToWorld(new THREE.Vector3(0, 2.52, -9.55)).sub(eye).normalize();
+      const eye = this.aircraft.localToWorld(new THREE.Vector3(0, 0.22, -8.65));
+      const look = this.aircraft.localToWorld(new THREE.Vector3(0, 0.18, -38));
+      const up = this.aircraft.localToWorld(new THREE.Vector3(0, 1.15, -8.65)).sub(eye).normalize();
       this.camera.position.copy(eye);
       this.camera.up.copy(up);
       this.camera.lookAt(look);
@@ -3006,6 +3050,92 @@ export class A320Scene {
       this.renderer.setPixelRatio(nextRatio);
       this.resize();
     }
+  }
+
+  private animateAircraftSystems(controls: FlightControls, state: FlightState, dt: number): void {
+    const step = Math.min(0.12, Math.max(0, dt));
+    const blend = 1 - Math.exp(-step * 11);
+    const flapDegrees = [0, 10, 22, 32];
+    const flapExtension = [0, 0.34, 0.68, 1][controls.flaps];
+    const flapAngle = THREE.MathUtils.degToRad(flapDegrees[controls.flaps]);
+
+    for (const surface of this.movingSurfaces) {
+      let targetX = 0;
+      let targetY = 0;
+      let targetZ = surface.baseZ;
+      let targetVertical = surface.baseY;
+      switch (surface.kind) {
+        case "flap":
+          targetX = flapAngle;
+          targetZ += flapExtension * 0.14;
+          break;
+        case "slat":
+          targetX = flapExtension > 0 ? THREE.MathUtils.degToRad(7 + flapExtension * 9) : 0;
+          targetZ -= flapExtension * 0.24;
+          targetVertical -= flapExtension * 0.055;
+          break;
+        case "aileron":
+          targetX = -surface.side * controls.roll * THREE.MathUtils.degToRad(18);
+          break;
+        case "spoiler":
+          targetX = -controls.spoilers * THREE.MathUtils.degToRad(52);
+          break;
+        case "elevator":
+          targetX = -controls.pitch * THREE.MathUtils.degToRad(23);
+          break;
+        case "rudder":
+          targetY = controls.yaw * THREE.MathUtils.degToRad(24);
+          break;
+      }
+      surface.group.rotation.x = THREE.MathUtils.lerp(surface.group.rotation.x, targetX, blend);
+      surface.group.rotation.y = THREE.MathUtils.lerp(surface.group.rotation.y, targetY, blend);
+      surface.group.position.z = THREE.MathUtils.lerp(surface.group.position.z, targetZ, blend);
+      surface.group.position.y = THREE.MathUtils.lerp(surface.group.position.y, targetVertical, blend);
+    }
+
+    const gearRetracted = !controls.gearDown;
+    const retraction = gearRetracted ? 1 : 0;
+    for (const gear of this.mainGearAssemblies) {
+      gear.group.rotation.x = THREE.MathUtils.lerp(
+        gear.group.rotation.x,
+        -THREE.MathUtils.degToRad(78) * retraction,
+        blend
+      );
+    }
+    for (const door of this.mainGearDoors) {
+      door.group.rotation.x = THREE.MathUtils.lerp(
+        door.group.rotation.x,
+        controls.gearDown ? door.side * THREE.MathUtils.degToRad(66) : 0,
+        blend
+      );
+    }
+    for (const door of this.noseGearDoors) {
+      door.rotation.x = THREE.MathUtils.lerp(
+        door.rotation.x,
+        controls.gearDown ? THREE.MathUtils.degToRad(60) : 0,
+        blend
+      );
+    }
+    if (this.noseGearAssembly) {
+      this.noseGearAssembly.rotation.x = THREE.MathUtils.lerp(
+        this.noseGearAssembly.rotation.x,
+        -THREE.MathUtils.degToRad(78) * retraction,
+        blend
+      );
+      const steering = controls.gearDown
+        ? controls.yaw * THREE.MathUtils.degToRad(21) * (1 - THREE.MathUtils.smoothstep(state.speedMps, 8, 28))
+        : 0;
+      this.noseGearAssembly.rotation.y = THREE.MathUtils.lerp(this.noseGearAssembly.rotation.y, steering, blend);
+    }
+
+    const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
+    for (const fan of this.engineFans) fan.rotation.z += step * (18 + n1 * 155);
+
+    const beaconIntensity = controls.beaconOn ? 1.7 : 0.025;
+    for (const beacon of this.antiCollisionBeacons) {
+      (beacon.material as THREE.MeshStandardMaterial).emissiveIntensity = beaconIntensity;
+    }
+    for (const light of this.landingLights) light.intensity = controls.landingLightsOn ? 4.2 : 0;
   }
 
   private updateScreens(state: FlightState): void {
