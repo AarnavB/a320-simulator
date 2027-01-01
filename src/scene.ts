@@ -761,12 +761,16 @@ export class A320Scene {
     const runwayLayer = new THREE.Group();
     runwayLayer.rotation.y = -THREE.MathUtils.degToRad(this.runwayHeadingDeg);
 
+    const runwayMaps = makePbrSurfaceMaps(31);
+    runwayMaps.map.repeat.set(10, 64);
+    runwayMaps.roughness.repeat.set(10, 64);
+    runwayMaps.normal.repeat.set(10, 64);
     const runwayMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x343b40,
-      roughness: 0.72,
-      metalness: 0.025,
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.48
+      color: 0x8b969f, map: runwayMaps.map,
+      roughnessMap: runwayMaps.roughness, normalMap: runwayMaps.normal,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.94, metalness: 0.018,
+      clearcoat: 0.035, clearcoatRoughness: 0.72
     });
     const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0x6b7070, roughness: 0.96 });
     const paint = new THREE.MeshBasicMaterial({ color: 0xe9ece8 });
@@ -787,23 +791,38 @@ export class A320Scene {
       runwayLayer.add(edge);
     }
 
+    const dashGeometry = new THREE.BoxGeometry(1.5, 0.035, 28);
+    const centerDashes = new THREE.InstancedMesh(dashGeometry, paint, 27);
+    const instance = new THREE.Object3D();
+    let dashIndex = 0;
     for (let z = -1360; z < 330; z += 65) {
-      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.035, 28), paint);
-      dash.position.set(0, 0.2, z);
-      runwayLayer.add(dash);
+      instance.position.set(0, 0.2, z);
+      instance.updateMatrix();
+      centerDashes.setMatrixAt(dashIndex++, instance.matrix);
     }
+    centerDashes.count = dashIndex;
+    centerDashes.instanceMatrix.needsUpdate = true;
+    runwayLayer.add(centerDashes);
 
     const threshold = new THREE.Mesh(new THREE.BoxGeometry(105, 0.04, 5), paint);
     threshold.position.set(0, 0.2, -1390);
     runwayLayer.add(threshold);
 
-    for (const side of [-1, 1]) {
-      for (let z = -1370; z <= 310; z += 90) {
-        const light = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 5), new THREE.MeshBasicMaterial({ color: 0xe8f2ff }));
-        light.position.set(side * 125, 0.42, z);
-        runwayLayer.add(light);
-      }
+    const runwayLightMaterial = new THREE.MeshStandardMaterial({
+      color: 0xa8dcff, emissive: 0x71bfff, emissiveIntensity: 2.2,
+      roughness: 0.24, metalness: 0.12, toneMapped: false
+    });
+    const runwayLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 8, 6), runwayLightMaterial, 40);
+    let lightIndex = 0;
+    for (const side of [-1, 1]) for (let z = -1370; z <= 310; z += 90) {
+      instance.position.set(side * 125, 0.42, z);
+      instance.scale.setScalar(1);
+      instance.updateMatrix();
+      runwayLights.setMatrixAt(lightIndex++, instance.matrix);
     }
+    runwayLights.count = lightIndex;
+    runwayLights.instanceMatrix.needsUpdate = true;
+    runwayLayer.add(runwayLights);
     for (let x = -42; x <= 42; x += 14) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.035, 1.8), paint);
       bar.position.set(x, 0.21, -1372);
@@ -819,15 +838,37 @@ export class A320Scene {
     environment.rotation.y = -THREE.MathUtils.degToRad(this.runwayHeadingDeg);
     this.airportLayer.add(environment);
 
-    const apronMaterial = new THREE.MeshStandardMaterial({ color: 0x777d80, roughness: 0.9 });
-    const taxiMaterial = new THREE.MeshPhysicalMaterial({ color: 0x454d51, roughness: 0.86, metalness: 0.015 });
+    const apronMaps = makePbrSurfaceMaps(67);
+    apronMaps.map.repeat.set(14, 18);
+    apronMaps.roughness.repeat.set(14, 18);
+    apronMaps.normal.repeat.set(14, 18);
+    const taxiMaps = makePbrSurfaceMaps(109);
+    taxiMaps.map.repeat.set(4, 34);
+    taxiMaps.roughness.repeat.set(4, 34);
+    taxiMaps.normal.repeat.set(4, 34);
+    const apronMaterial = new THREE.MeshStandardMaterial({
+      color: 0x9aa3a8, map: apronMaps.map, roughnessMap: apronMaps.roughness,
+      normalMap: apronMaps.normal, normalScale: new THREE.Vector2(0.18, 0.18), roughness: 0.94
+    });
+    const taxiMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x687985, map: taxiMaps.map, roughnessMap: taxiMaps.roughness,
+      normalMap: taxiMaps.normal, normalScale: new THREE.Vector2(0.25, 0.25),
+      roughness: 0.92, metalness: 0.018, clearcoat: 0.035
+    });
     const lineMaterial = new THREE.MeshBasicMaterial({ color: 0xf1d46b });
     const whiteLine = new THREE.MeshBasicMaterial({ color: 0xe5e9e8 });
     const concrete = new THREE.MeshStandardMaterial({ color: 0xc5c5bd, roughness: 0.86 });
     const roof = new THREE.MeshStandardMaterial({ color: 0x9ca8aa, metalness: 0.22, roughness: 0.56 });
     const glass = new THREE.MeshPhysicalMaterial({ color: 0x315b70, roughness: 0.18, metalness: 0.22, clearcoat: 0.65 });
-    const facade = new THREE.MeshStandardMaterial({ color: 0xd2d0c5, roughness: 0.8 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x283137, roughness: 0.84 });
+    const facadeMaps = makePbrSurfaceMaps(223);
+    facadeMaps.map.repeat.set(3, 2);
+    facadeMaps.roughness.repeat.set(3, 2);
+    facadeMaps.normal.repeat.set(3, 2);
+    const facade = new THREE.MeshStandardMaterial({
+      color: 0xc5c8c8, map: facadeMaps.map, roughnessMap: facadeMaps.roughness,
+      normalMap: facadeMaps.normal, normalScale: new THREE.Vector2(0.12, 0.12), roughness: 0.86
+    });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x202c39, roughness: 0.78, metalness: 0.12 });
     const safety = new THREE.MeshStandardMaterial({ color: 0xe0a62e, roughness: 0.78 });
 
     const apron = new THREE.Mesh(new THREE.PlaneGeometry(360, 410), apronMaterial);
@@ -873,7 +914,43 @@ export class A320Scene {
     }
     const terminalRoof = new THREE.Mesh(new THREE.BoxGeometry(196, 2.1, 62), roof);
     terminalRoof.position.y = 20;
+    terminalRoof.castShadow = true;
+    terminalRoof.receiveShadow = true;
     terminal.add(terminalRoof);
+
+    // Repeated glazed bays are instanced to keep gate detail draw-call efficient.
+    const windowMaterial = new THREE.MeshStandardMaterial({
+      color: 0x31566b, metalness: 0.28, roughness: 0.24,
+      emissive: 0xffa66d, emissiveIntensity: 0.19, toneMapped: false
+    });
+    const terminalWindows = new THREE.InstancedMesh(new THREE.BoxGeometry(5.7, 6.7, 0.28), windowMaterial, 50);
+    const bay = new THREE.Object3D();
+    let bayIndex = 0;
+    for (const z of [-28.75, 28.75]) for (let i = 0; i < 25; i++) {
+      bay.position.set(-89 + i * 7.4, 9.1, z);
+      bay.updateMatrix();
+      terminalWindows.setMatrixAt(bayIndex++, bay.matrix);
+    }
+    terminalWindows.count = bayIndex;
+    terminalWindows.instanceMatrix.needsUpdate = true;
+    terminal.add(terminalWindows);
+
+    const cyanTrim = new THREE.MeshStandardMaterial({
+      color: 0x24c9e8, emissive: 0x00a4d4, emissiveIntensity: 0.8,
+      metalness: 0.2, roughness: 0.26, toneMapped: false
+    });
+    const magentaTrim = new THREE.MeshStandardMaterial({
+      color: 0xf05dbb, emissive: 0xa01872, emissiveIntensity: 0.52,
+      metalness: 0.15, roughness: 0.3, toneMapped: false
+    });
+    for (const z of [-33, 33]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(194, 0.12, 0.16), cyanTrim);
+      strip.position.set(0, 19.0, z);
+      terminal.add(strip);
+    }
+    const wayfinding = new THREE.Mesh(new THREE.BoxGeometry(16, 2.1, 0.22), magentaTrim);
+    wayfinding.position.set(75, 16.3, 28.9);
+    terminal.add(wayfinding);
     for (let i = 0; i < 7; i++) {
       const pier = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 34), concrete);
       pier.position.set(-78 + i * 26, 4, 47);
@@ -940,16 +1017,53 @@ export class A320Scene {
     rescue.add(rescueRoof);
     environment.add(rescue);
 
+    // Apron floodlight masts: practical point lights plus translucent shafts
+    // provide a compact volumetric-light approximation in the blue-hour haze.
+    const mastMaterial = new THREE.MeshStandardMaterial({ color: 0x4c5e6d, metalness: 0.78, roughness: 0.3 });
+    const lampMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffe6c5, emissive: 0xffb878, emissiveIntensity: 3.2,
+      toneMapped: false, roughness: 0.18
+    });
+    const shaftMaterial = new THREE.MeshBasicMaterial({
+      color: 0x84cfff, transparent: true, opacity: 0.032,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+      side: THREE.DoubleSide, toneMapped: false
+    });
+    for (const [x, z] of [[205, -620], [455, -240], [-260, -310]] as const) {
+      const mast = new THREE.Group();
+      mast.position.set(x, 0, z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 25, 10), mastMaterial);
+      pole.position.y = 12.5;
+      pole.castShadow = true;
+      mast.add(pole);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.2, 1.4), lampMaterial);
+      head.position.y = 25.1;
+      mast.add(head);
+      const beam = new THREE.Mesh(new THREE.ConeGeometry(15, 28, 28, 1, true), shaftMaterial);
+      beam.position.y = 11;
+      mast.add(beam);
+      const practical = new THREE.PointLight(0x8bcfff, 18, 150, 2);
+      practical.position.y = 23.8;
+      mast.add(practical);
+      environment.add(mast);
+    }
+
     // Apron stand lines and lead-in markings.
+    const standLines = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.025, 94), lineMaterial, 9);
+    const stopLines = new THREE.InstancedMesh(new THREE.BoxGeometry(17, 0.025, 0.55), whiteLine, 9);
+    const standInstance = new THREE.Object3D();
     for (let i = 0; i < 9; i++) {
       const x = 210 + i * 26;
-      const stand = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.025, 94), lineMaterial);
-      stand.position.set(x, 0.095, -390);
-      environment.add(stand);
-      const stop = new THREE.Mesh(new THREE.BoxGeometry(17, 0.025, 0.55), whiteLine);
-      stop.position.set(x, 0.095, -445);
-      environment.add(stop);
+      standInstance.position.set(x, 0.095, -390);
+      standInstance.updateMatrix();
+      standLines.setMatrixAt(i, standInstance.matrix);
+      standInstance.position.set(x, 0.095, -445);
+      standInstance.updateMatrix();
+      stopLines.setMatrixAt(i, standInstance.matrix);
     }
+    standLines.instanceMatrix.needsUpdate = true;
+    stopLines.instanceMatrix.needsUpdate = true;
+    environment.add(standLines, stopLines);
 
     // A few static service vehicles make the apron read as a functioning airport.
     for (let i = 0; i < 5; i++) {
