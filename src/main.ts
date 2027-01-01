@@ -646,7 +646,7 @@ function boot(): void {
     void refreshRunways().then(() => routeSummary());
     text("world-status", "AIRPORT DATA READY");
   });
-  world.renderer.domElement.addEventListener("webglcontextlost", (e: WebGLContextEvent) => {
+  world.renderer.domElement.addEventListener("webglcontextlost", (e: Event) => {
     e.preventDefault();
     toast("Graphics context lost. Reload the page to restore the simulator.");
   });
