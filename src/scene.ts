@@ -150,7 +150,8 @@ function ridgedMultifractal(x: number, z: number): number {
 function makeWorldWaterGeometry(
   terrain: THREE.BufferGeometry,
   tileEast: number,
-  tileSouth: number
+  tileSouth: number,
+  worldOriginElevationM: number
 ): THREE.BufferGeometry | null {
   const terrainPositions = terrain.getAttribute("position") as THREE.BufferAttribute;
   const terrainIndex = terrain.getIndex();
@@ -169,7 +170,7 @@ function makeWorldWaterGeometry(
       waterLevels[i] = level;
     }
     positions[i * 3] = terrainPositions.getX(i);
-    positions[i * 3 + 1] = level ?? 0;
+    positions[i * 3 + 1] = level === null ? 0 : level - worldOriginElevationM;
     positions[i * 3 + 2] = terrainPositions.getZ(i);
     uvs[i * 2] = uv.getX(i);
     uvs[i * 2 + 1] = uv.getY(i);
@@ -466,6 +467,7 @@ export class A320Scene {
     vehicles: Array<{ axis: "x" | "z"; x: number; z: number; lane: number; speed: number; direction: number; min: number; max: number }>;
     tileOriginX: number;
     tileOriginZ: number;
+    group: THREE.Group;
   }> = [];
   private lastScreenUpdateMs = 0;
   private lastParticleUpdateMs = 0;
@@ -1716,6 +1718,8 @@ export class A320Scene {
     const tileCenterZ = tileOriginZ + WORLD_TILE_METERS * 0.5;
     const hubPosition = worldPositionForAirport(hub);
     const cityDistance = Math.hypot(tileCenterX - hubPosition.x, tileCenterZ - hubPosition.z);
+    group.userData["nightMaterials"] = [] as THREE.MeshStandardMaterial[];
+    const tileNightMaterials = group.userData["nightMaterials"] as THREE.MeshStandardMaterial[];
     if (cityDistance > 28500) return;
     const random = this.makeTileRandom(tileX, tileZ, hub.ident.charCodeAt(0) * 13);
     const spacing = cityDistance < 9000 ? 560 : cityDistance < 17500 ? 840 : 1220;
@@ -1785,6 +1789,7 @@ export class A320Scene {
         emissiveIntensity: 0.08, metalness: 0.08, roughness: 0.88
       });
       this.nightMaterials.push({ material: buildingMaterial, day: 0.025, night: 0.78 });
+      tileNightMaterials.push(buildingMaterial);
       const buildings = new THREE.InstancedMesh(
         new THREE.BoxGeometry(1, 1, 1), buildingMaterial, buildingCount
       );
@@ -1840,7 +1845,6 @@ export class A320Scene {
       buildings.castShadow = true;
       buildings.receiveShadow = true;
       group.add(buildings, roofs);
-      group.userData["nightMaterials"] = [buildingMaterial];
     }
 
     const lampCount = Math.min(46, Math.max(8, Math.floor(density * 36)));
@@ -1854,6 +1858,7 @@ export class A320Scene {
       toneMapped: false, roughness: 0.2
     });
     this.nightMaterials.push({ material: lampMaterial, day: 0.005, night: 1.85 });
+    tileNightMaterials.push(lampMaterial);
     const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.52, 7, 6), lampMaterial, lampCount);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < lampCount; i++) {
@@ -1891,8 +1896,10 @@ export class A320Scene {
         const axis: "x" | "z" = random() > 0.48 ? "x" : "z";
         const lane = random() > 0.5 ? 3.1 : -3.1;
         const direction = random() > 0.5 ? 1 : -1;
-        const roadIndex = Math.round((axis === "x" ? tileCenterZ : tileCenterX) -
-          (axis === "x" ? hubPosition.z : hubPosition.x)) / spacing + Math.floor(random() * 5 - 2);
+        const roadIndex = Math.round(
+          ((axis === "x" ? tileCenterZ : tileCenterX) -
+            (axis === "x" ? hubPosition.z : hubPosition.x)) / spacing
+        ) + Math.floor(random() * 5 - 2);
         if (axis === "x") {
           const z = hubPosition.z + Math.round(roadIndex) * spacing + lane;
           vehicles.push({
@@ -1989,6 +1996,7 @@ export class A320Scene {
     vehicles: Array<{ axis: "x" | "z"; x: number; z: number; lane: number; speed: number; direction: number; min: number; max: number }>;
     tileOriginX: number;
     tileOriginZ: number;
+    group: THREE.Group;
   }, dt: number): void {
     const dummy = new THREE.Object3D();
     record.vehicles.forEach((vehicle, index) => {
@@ -2109,7 +2117,9 @@ export class A320Scene {
     terrain.castShadow = false;
     group.add(terrain);
 
-    const waterGeometry = makeWorldWaterGeometry(geometry, tileOriginX, tileOriginZ);
+    const waterGeometry = makeWorldWaterGeometry(
+      geometry, tileOriginX, tileOriginZ, this.worldOriginElevationM
+    );
     if (waterGeometry) {
       const waterMaterial = makeOceanMaterial();
       this.oceanMaterials.add(waterMaterial);
@@ -2247,9 +2257,7 @@ export class A320Scene {
       for (const material of materials) this.oceanMaterials.delete(material as THREE.MeshPhysicalMaterial);
     });
     for (let i = this.trafficRecords.length - 1; i >= 0; i--) {
-      if ((this.trafficRecords[i] as typeof this.trafficRecords[number] & { group?: THREE.Group }).group === group) {
-        this.trafficRecords.splice(i, 1);
-      }
+      if (this.trafficRecords[i].group === group) this.trafficRecords.splice(i, 1);
     }
     this.terrainLayer.remove(group);
     disposeObjectTree(group);
