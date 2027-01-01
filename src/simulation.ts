@@ -102,7 +102,7 @@ const METRES_PER_FOOT = 0.3048;
 const RADIANS_PER_DEGREE = Math.PI / 180;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
 
-function THREE_MATH_SMOOTHSTEP(value: number, min: number, max: number): number {
+function smoothstep(value: number, min: number, max: number): number {
   const t = clamp((value - min) / (max - min), 0, 1);
   return t * t * (3 - 2 * t);
 }
