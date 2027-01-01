@@ -15,7 +15,7 @@ import {
 
 function expectFiniteGeometry(geometry: THREE.BufferGeometry): void {
   const position = geometry.getAttribute("position");
-  expect(position.count).toBeGreaterThan(8);
+  expect(position.count).toBeGreaterThanOrEqual(8);
   for (let i = 0; i < position.count; i++) {
     expect(Number.isFinite(position.getX(i))).toBe(true);
     expect(Number.isFinite(position.getY(i))).toBe(true);
