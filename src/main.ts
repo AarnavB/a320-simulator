@@ -40,6 +40,8 @@ app.innerHTML = `
     <div class="system-row"><span>FLAPS / SLATS</span><strong id="hud-flaps">1</strong></div>
     <div class="system-row"><span>LANDING GEAR</span><strong id="hud-gear">DOWN</strong></div>
     <div class="system-row"><span>AUTOPILOT</span><strong id="hud-ap">OFF</strong></div>
+    <div class="system-row"><span>ANGLE OF ATTACK</span><strong id="hud-alpha">0.0°</strong></div>
+    <div class="system-row"><span>SIDESLIP</span><strong id="hud-beta">0.0°</strong></div>
     <div class="warning-line" id="warning-line">ALL SYSTEMS STANDBY</div>
   </section>
 
@@ -305,7 +307,8 @@ function toggleGear(): void {
 function toggleEngine(): void {
   apuOn = true;
   sim.controls.engineRunning = !sim.controls.engineRunning;
-  sim.controls.thrust = sim.controls.engineRunning ? 0.18 : 0;
+  // Starting/stopping engines does not move the thrust levers; idle thrust is modelled separately.
+  sim.controls.thrust = 0;
   if (sim.controls.engineRunning) {
     sim.controls.brakes = 0.7;
     audio.start();
@@ -430,6 +433,8 @@ function updateHud(): void {
   text("hud-flaps", String(sim.controls.flaps));
   text("hud-gear", sim.controls.gearDown ? "DOWN" : "UP");
   text("hud-ap", sim.controls.autopilot ? "AP1 ENGAGED" : "OFF");
+  text("hud-alpha", `${s.angleOfAttackDeg.toFixed(1)}°`);
+  text("hud-beta", `${s.sideslipDeg.toFixed(1)}°`);
   text("thrust-value", `${Math.round(sim.controls.thrust * 100)}%`);
   text("hud-engines", sim.controls.engineRunning ? "RUNNING" : "OFFLINE");
   $("hud-engines").className = sim.controls.engineRunning ? "status-on" : "status-off";
