@@ -1495,8 +1495,37 @@ export class A320Scene {
   }
 
   private buildIntercityRoads(airports: Airport[]): void {
-    const links: Array<{ points: THREE.Vector2[]; width: number }> = [];
+    // Break the regional highway network into tile-sized meshes so Three.js
+    // can frustum-cull distant road segments independently.
+    const tileLines = new Map<string, { lines: Array<{ points: THREE.Vector2[]; width: number }> }>();
     const visited = new Set<string>();
+    const bucketSegment = (points: THREE.Vector2[], width: number) => {
+      if (points.length < 2) return;
+      let activeKey = "";
+      let active: THREE.Vector2[] = [];
+      const flush = () => {
+        if (active.length < 2) return;
+        const bucket = tileLines.get(activeKey) ?? { lines: [] };
+        bucket.lines.push({ points: active, width });
+        tileLines.set(activeKey, bucket);
+        active = [];
+      };
+      for (let n = 0; n < points.length; n++) {
+        const point = points[n];
+        const key = `${Math.floor(point.x / WORLD_TILE_METERS)}:${Math.floor(point.y / WORLD_TILE_METERS)}`;
+        if (activeKey && key !== activeKey) {
+          const previous = points[n - 1];
+          flush();
+          activeKey = key;
+          active = [previous, point];
+        } else {
+          activeKey = key;
+          active.push(point);
+        }
+      }
+      flush();
+    };
+
     for (const airport of airports) {
       const start = worldPositionForAirport(airport);
       let nearest: Airport | undefined;
@@ -1505,53 +1534,47 @@ export class A320Scene {
         if (candidate.ident === airport.ident) continue;
         const end = worldPositionForAirport(candidate);
         const distance = Math.hypot(end.x - start.x, end.z - start.z);
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearest = candidate;
-        }
+        if (distance < nearestDistance) { nearestDistance = distance; nearest = candidate; }
       }
       if (!nearest) continue;
       const key = [airport.ident, nearest.ident].sort().join("-");
       if (visited.has(key)) continue;
       visited.add(key);
       const end = worldPositionForAirport(nearest);
-      const dx = end.x - start.x;
-      const dz = end.z - start.z;
-      const centreDistance = Math.max(1, Math.hypot(dx, dz));
-      const directionX = dx / centreDistance;
-      const directionZ = dz / centreDistance;
-      // Highways terminate at city access rings, not at runway centres.
-      const accessOffset = Math.min(5600, centreDistance * 0.22);
-      const roadStart = new THREE.Vector2(start.x + directionX * accessOffset, start.z + directionZ * accessOffset);
-      const roadEnd = new THREE.Vector2(end.x - directionX * accessOffset, end.z - directionZ * accessOffset);
-      const roadDx = roadEnd.x - roadStart.x;
-      const roadDz = roadEnd.y - roadStart.y;
-      const length = Math.max(1, Math.hypot(roadDx, roadDz));
-      const bend = (deterministicNoise(start.x * 0.0001, start.z * 0.0001) - 0.5) * Math.min(18000, length * 0.24);
-      const perpendicularX = -roadDz / length;
-      const perpendicularZ = roadDx / length;
+      const dx = end.x - start.x, dz = end.z - start.z;
+      const length = Math.max(1, Math.hypot(dx, dz));
+      const ux = dx / length, uz = dz / length;
+      const offset = Math.min(5600, length * 0.22);
+      const roadStart = new THREE.Vector2(start.x + ux * offset, start.z + uz * offset);
+      const roadEnd = new THREE.Vector2(end.x - ux * offset, end.z - uz * offset);
+      const rx = roadEnd.x - roadStart.x, rz = roadEnd.y - roadStart.y;
+      const roadLength = Math.max(1, Math.hypot(rx, rz));
+      const bend = (deterministicNoise(start.x * 0.0001, start.z * 0.0001) - 0.5) * Math.min(18000, roadLength * 0.24);
+      const px = -rz / roadLength, pz = rx / roadLength;
       const points: THREE.Vector2[] = [];
-      for (let i = 0; i <= 64; i++) {
-        const t = i / 64;
+      for (let n = 0; n <= 64; n++) {
+        const t = n / 64;
         const curve = Math.sin(Math.PI * t) * bend;
         points.push(new THREE.Vector2(
-          THREE.MathUtils.lerp(roadStart.x, roadEnd.x, t) + perpendicularX * curve,
-          THREE.MathUtils.lerp(roadStart.y, roadEnd.y, t) + perpendicularZ * curve
+          lerp(roadStart.x, roadEnd.x, t) + px * curve,
+          lerp(roadStart.y, roadEnd.y, t) + pz * curve
         ));
       }
-      links.push({ points, width: 22 });
+      bucketSegment(points, 22);
     }
-    const geometry = makeRoadRibbonGeometry(
-      links, this.worldOriginX, this.worldOriginZ, this.worldOriginElevationM
+
+    const material = sharedMaterial("world-highway-material", () =>
+      new THREE.MeshStandardMaterial({ color: 0x252f36, roughness: 0.96, metalness: 0.01, side: THREE.DoubleSide })
     );
-    if (!geometry) return;
-    const material = new THREE.MeshStandardMaterial({
-      color: 0x252f36, roughness: 0.96, metalness: 0.01, side: THREE.DoubleSide
-    });
-    const highways = new THREE.Mesh(geometry, material);
-    highways.name = "Aurelia intercity highway network";
-    highways.receiveShadow = true;
-    this.airportLayer.add(highways);
+    for (const [key, bucket] of tileLines) {
+      const geometry = makeRoadRibbonGeometry(bucket.lines, this.worldOriginX, this.worldOriginZ, this.worldOriginElevationM);
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = `Intercity highway tile ${key}`;
+      mesh.receiveShadow = false;
+      mesh.castShadow = false;
+      this.airportLayer.add(mesh);
+    }
   }
 
   private makeTileRandom(tileX: number, tileZ: number, salt: number): () => number {
@@ -1561,6 +1584,12 @@ export class A320Scene {
       seed = (seed * 48271) % 2147483647;
       return (seed - 1) / 2147483646;
     };
+  }
+
+  private trackNightMaterial(material: THREE.MeshStandardMaterial, day: number, night: number): void {
+    if (!this.nightMaterials.some(entry => entry.material === material)) {
+      this.nightMaterials.push({ material, day, night });
+    }
   }
 
   private buildWorldTileInfrastructure(
@@ -1575,9 +1604,7 @@ export class A320Scene {
     const tileCenterZ = tileOriginZ + WORLD_TILE_METERS * 0.5;
     const hubPosition = worldPositionForAirport(hub);
     const cityDistance = Math.hypot(tileCenterX - hubPosition.x, tileCenterZ - hubPosition.z);
-    group.userData["nightMaterials"] = [] as THREE.MeshStandardMaterial[];
-    const tileNightMaterials = group.userData["nightMaterials"] as THREE.MeshStandardMaterial[];
-    if (cityDistance > 28500) return;
+    if (cityDistance > 22000) return;
     const random = this.makeTileRandom(tileX, tileZ, hub.ident.charCodeAt(0) * 13);
     const spacing = cityDistance < 7000 ? 1040 : cityDistance < 16000 ? 1580 : 2250;
     const roadLines: Array<{ points: THREE.Vector2[]; width: number }> = [];
@@ -1624,52 +1651,39 @@ export class A320Scene {
       addRoadSegments(points, roadIndex % 4 === 0 ? 19 : 8.5);
     }
     const roadGeometry = makeRoadRibbonGeometry(roadLines, tileOriginX, tileOriginZ, 0);
-    const roadMaterial = new THREE.MeshStandardMaterial({
-      color: 0x303a40, roughness: 0.96, metalness: 0.008, side: THREE.DoubleSide
-    });
+    const roadMaterial = sharedMaterial("world-city-road", () =>
+      new THREE.MeshStandardMaterial({ color: 0x303a40, roughness: 0.96, metalness: 0.008, side: THREE.DoubleSide })
+    );
     if (roadGeometry) {
       const roads = new THREE.Mesh(roadGeometry, roadMaterial);
       roads.name = `Road grid · ${hub.municipality}`;
-      roads.receiveShadow = true;
+      roads.receiveShadow = false;
+      roads.castShadow = false;
       group.add(roads);
-    } else {
-      roadMaterial.dispose();
     }
 
-    const density = THREE.MathUtils.clamp(1.08 - cityDistance / 31000, 0.16, 1);
-    const buildingCount = Math.max(0, Math.round((this.highQuality ? 172 : 112) * density));
+    const density = THREE.MathUtils.clamp(1.08 - cityDistance / 24000, 0.12, 1);
+    const buildingBase = cityDistance < 8500 ? (this.highQuality ? 92 : 58) : cityDistance < 16500 ? 34 : 10;
+    const buildingCount = Math.max(0, Math.round(buildingBase * density));
     if (buildingCount > 0) {
-      const size = 96;
-      const windowCanvas = document.createElement("canvas");
-      windowCanvas.width = size;
-      windowCanvas.height = size;
-      const ctx = windowCanvas.getContext("2d")!;
-      ctx.fillStyle = "#172431";
-      ctx.fillRect(0, 0, size, size);
-      for (let y = 6; y < size - 4; y += 11) {
-        for (let x = 6; x < size - 4; x += 10) {
-          const lit = random() > 0.58;
-          ctx.fillStyle = lit ? (random() > 0.65 ? "#c3a574" : "#88adba") : "#07121c";
-          ctx.fillRect(x, y, 5, 6);
-        }
-      }
-      const windows = new THREE.CanvasTexture(windowCanvas);
-      windows.colorSpace = THREE.SRGBColorSpace;
-      windows.magFilter = THREE.LinearFilter;
-      const buildingMaterial = new THREE.MeshStandardMaterial({
-        color: 0xffffff, map: windows, emissive: 0xffffff, emissiveMap: windows,
-        emissiveIntensity: 0.08, metalness: 0.08, roughness: 0.88
-      });
-      this.nightMaterials.push({ material: buildingMaterial, day: 0.025, night: 0.78 });
-      tileNightMaterials.push(buildingMaterial);
-      const buildings = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(1, 1, 1), buildingMaterial, buildingCount
+      const windows = makeWindowTexture();
+      const buildingMaterial = sharedMaterial("world-city-building-material", () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff, map: windows, emissive: 0xffffff, emissiveMap: windows,
+          emissiveIntensity: 0.08, metalness: 0.08, roughness: 0.88
+        })
       );
-      const roofMaterial = new THREE.MeshStandardMaterial({
-        color: 0x4a5962, roughness: 0.78, metalness: 0.18
-      });
+      this.trackNightMaterial(buildingMaterial, 0.025, 0.78);
+      const buildings = new THREE.InstancedMesh(
+        sharedGeometry("world-city-building-box", () => new THREE.BoxGeometry(1, 1, 1)),
+        buildingMaterial, buildingCount
+      );
+      const roofMaterial = sharedMaterial("world-city-roof-material", () =>
+        new THREE.MeshStandardMaterial({ color: 0x4a5962, roughness: 0.78, metalness: 0.18 })
+      );
       const roofs = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(1, 0.09, 1), roofMaterial, buildingCount
+        sharedGeometry("world-city-roof-box", () => new THREE.BoxGeometry(1, 0.09, 1)),
+        roofMaterial, buildingCount
       );
       const dummy = new THREE.Object3D();
       const tint = new THREE.Color();
@@ -1714,24 +1728,32 @@ export class A320Scene {
       buildings.instanceMatrix.needsUpdate = true;
       roofs.instanceMatrix.needsUpdate = true;
       if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
-      buildings.castShadow = true;
-      buildings.receiveShadow = true;
+      buildings.castShadow = false;
+      buildings.receiveShadow = false;
+      roofs.castShadow = false;
+      roofs.receiveShadow = false;
       group.add(buildings, roofs);
     }
 
-    const lampCount = Math.min(46, Math.max(8, Math.floor(density * 36)));
-    const lampPole = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.18, 0.24, 8, 7),
-      new THREE.MeshStandardMaterial({ color: 0x3f4c53, metalness: 0.7, roughness: 0.38 }),
-      lampCount
+    const lampCount = cityDistance < 14500 ? Math.min(24, Math.max(6, Math.floor(density * 22))) : 0;
+    const lampPoleMaterial = sharedMaterial("world-lamp-pole-material", () =>
+      new THREE.MeshStandardMaterial({ color: 0x3f4c53, metalness: 0.7, roughness: 0.38 })
     );
-    const lampMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffe3b3, emissive: 0xffbf76, emissiveIntensity: 0.04,
-      toneMapped: false, roughness: 0.2
-    });
-    this.nightMaterials.push({ material: lampMaterial, day: 0.005, night: 1.85 });
-    tileNightMaterials.push(lampMaterial);
-    const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.52, 7, 6), lampMaterial, lampCount);
+    const lampPole = new THREE.InstancedMesh(
+      sharedGeometry("world-lamp-pole-geometry", () => new THREE.CylinderGeometry(0.18, 0.24, 8, 7)),
+      lampPoleMaterial, Math.max(1, lampCount)
+    );
+    const lampMaterial = sharedMaterial("world-lamp-emissive-material", () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xffe3b3, emissive: 0xffbf76, emissiveIntensity: 0.04,
+        toneMapped: false, roughness: 0.2
+      })
+    );
+    this.trackNightMaterial(lampMaterial, 0.005, 1.85);
+    const lamps = new THREE.InstancedMesh(
+      sharedGeometry("world-lamp-bulb-geometry", () => new THREE.SphereGeometry(0.52, 7, 6)),
+      lampMaterial, Math.max(1, lampCount)
+    );
     const dummy = new THREE.Object3D();
     for (let i = 0; i < lampCount; i++) {
       const roadX = hubPosition.x + Math.round((tileCenterX - hubPosition.x) / spacing + (random() - 0.5) * 4) * spacing;
@@ -1747,18 +1769,25 @@ export class A320Scene {
       dummy.updateMatrix();
       lamps.setMatrixAt(i, dummy.matrix);
     }
+    lampPole.count = lampCount;
+    lamps.count = lampCount;
     lampPole.instanceMatrix.needsUpdate = true;
     lamps.instanceMatrix.needsUpdate = true;
+    lampPole.castShadow = false;
+    lamps.castShadow = false;
     group.add(lampPole, lamps);
 
-    const carCount = Math.max(0, Math.round((this.highQuality ? 15 : 8) * density));
+    const carCount = cityDistance < 15000 ? Math.max(0, Math.round((this.highQuality ? 7 : 3) * density)) : 0;
     if (carCount > 0) {
-      const carMaterial = new THREE.MeshStandardMaterial({
-        color: 0x344958, metalness: 0.28, roughness: 0.44,
-        emissive: 0x07131b, emissiveIntensity: 0.18
-      });
+      const carMaterial = sharedMaterial("world-traffic-material", () =>
+        new THREE.MeshStandardMaterial({
+          color: 0x344958, metalness: 0.28, roughness: 0.44,
+          emissive: 0x07131b, emissiveIntensity: 0.18
+        })
+      );
       const cars = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(2.15, 1.25, 4.5), carMaterial, carCount
+        sharedGeometry("world-traffic-car-geometry", () => new THREE.BoxGeometry(2.15, 1.25, 4.5)),
+        carMaterial, carCount
       );
       const vehicles: Array<{
         axis: "x" | "z"; x: number; z: number; lane: number;
@@ -1810,14 +1839,29 @@ export class A320Scene {
 
   private buildWorldTileVegetation(group: THREE.Group, tileX: number, tileZ: number, hubDistance: number): void {
     const random = this.makeTileRandom(tileX, tileZ, 991);
-    const count = this.highQuality ? (hubDistance < 17000 ? 24 : 72) : (hubDistance < 17000 ? 12 : 38);
-    const shrubsCount = Math.round(count * 2.5);
-    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x614832, roughness: 0.98 });
-    const canopyMaterial = new THREE.MeshStandardMaterial({ color: 0x3f6d49, roughness: 0.96 });
-    const shrubMaterial = new THREE.MeshStandardMaterial({ color: 0x577b45, roughness: 1 });
-    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.58, 5.2, 6), trunkMaterial, count);
-    const canopies = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 1), canopyMaterial, count);
-    const shrubs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), shrubMaterial, shrubsCount);
+    const count = hubDistance < 8500 ? (this.highQuality ? 20 : 13) : hubDistance < 19000 ? 28 : 34;
+    const shrubsCount = Math.round(count * 1.2);
+    const trunkMaterial = sharedMaterial("world-tree-trunk-material", () =>
+      new THREE.MeshStandardMaterial({ color: 0x614832, roughness: 0.98 })
+    );
+    const canopyMaterial = sharedMaterial("world-tree-canopy-material", () =>
+      new THREE.MeshStandardMaterial({ color: 0x3f6d49, roughness: 0.96 })
+    );
+    const shrubMaterial = sharedMaterial("world-shrub-material", () =>
+      new THREE.MeshStandardMaterial({ color: 0x577b45, roughness: 1 })
+    );
+    const trunks = new THREE.InstancedMesh(
+      sharedGeometry("world-tree-trunk-geometry", () => new THREE.CylinderGeometry(0.35, 0.58, 5.2, 6)),
+      trunkMaterial, count
+    );
+    const canopies = new THREE.InstancedMesh(
+      sharedGeometry("world-tree-canopy-geometry", () => new THREE.DodecahedronGeometry(1, 1)),
+      canopyMaterial, count
+    );
+    const shrubs = new THREE.InstancedMesh(
+      sharedGeometry("world-shrub-geometry", () => new THREE.IcosahedronGeometry(1, 1)),
+      shrubMaterial, shrubsCount
+    );
     const dummy = new THREE.Object3D();
     const tint = new THREE.Color();
     let treePlaced = 0;
@@ -1869,10 +1913,9 @@ export class A320Scene {
     for (const mesh of [trunks, canopies, shrubs]) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = false;
+      mesh.castShadow = false;
     }
-    trunks.castShadow = true;
-    canopies.castShadow = true;
     group.add(trunks, canopies, shrubs);
   }
 
@@ -1906,8 +1949,16 @@ export class A320Scene {
     record.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private updateTraffic(dt: number): void {
-    for (const record of this.trafficRecords) this.updateTrafficRecord(record, dt);
+  private updateTraffic(dt: number, now: number): void {
+    if (now - this.lastTrafficUpdateMs < 120) return;
+    const step = Math.min((now - this.lastTrafficUpdateMs) / 1000, 0.30);
+    this.lastTrafficUpdateMs = now;
+    for (const record of this.trafficRecords) {
+      const centreX = record.tileOriginX + WORLD_TILE_METERS * 0.5;
+      const centreZ = record.tileOriginZ + WORLD_TILE_METERS * 0.5;
+      const distance = Math.hypot(centreX - this.camera.position.x, centreZ - this.camera.position.z);
+      if (distance <= 15000) this.updateTrafficRecord(record, step);
+    }
   }
 
   private bindPointer(): void {
