@@ -1058,11 +1058,11 @@ export class A320Scene {
     const passengerWindowMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x0a2230, metalness: 0.12, roughness: 0.09, clearcoat: 1
     });
-    const passengerWindows = new THREE.InstancedMesh(passengerWindowGeometry, passengerWindowMaterial, 50);
+    const passengerWindows = new THREE.InstancedMesh(passengerWindowGeometry, passengerWindowMaterial, 42);
     const windowDummy = new THREE.Object3D();
     let windowIndex = 0;
     for (const side of [-1, 1]) {
-      for (let index = 0; index < 25; index++) {
+      for (let index = 0; index < 21; index++) {
         const z = -5.55 + index * 0.84;
         windowDummy.position.set(side * 1.89, 0.38, z);
         windowDummy.scale.set(0.038, 0.105, 0.15);
@@ -1121,18 +1121,18 @@ export class A320Scene {
 
     // Passenger cabin furnishings are inside the pressure shell. Instancing
     // keeps this interior at one draw call per seat component type.
-    const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.12, 24.0), darkBlue);
+    const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(2.70, 0.12, 24.0), darkBlue);
     cabinFloor.position.set(0, -1.42, 4.3);
     this.aircraft.add(cabinFloor);
     const seatShellMaterial = new THREE.MeshStandardMaterial({ color: 0x24445d, roughness: 0.86 });
     const seatCushionMaterial = new THREE.MeshStandardMaterial({ color: 0x4a7089, roughness: 0.92 });
-    const seatShell = new THREE.InstancedMesh(new THREE.BoxGeometry(0.40, 0.70, 0.48), seatShellMaterial, 174);
-    const seatCushions = new THREE.InstancedMesh(new THREE.BoxGeometry(0.38, 0.11, 0.44), seatCushionMaterial, 174);
-    const seatBacks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.40, 0.62, 0.13), seatCushionMaterial, 174);
+    const seatShell = new THREE.InstancedMesh(new THREE.BoxGeometry(0.40, 0.70, 0.48), seatShellMaterial, 156);
+    const seatCushions = new THREE.InstancedMesh(new THREE.BoxGeometry(0.38, 0.11, 0.44), seatCushionMaterial, 156);
+    const seatBacks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.40, 0.62, 0.13), seatCushionMaterial, 156);
     const seatDummy = new THREE.Object3D();
     let seatIndex = 0;
-    for (let row = 0; row < 29; row++) {
-      const z = -2.8 + row * 0.68;
+    for (let row = 0; row < 26; row++) {
+      const z = -4.4 + row * 0.66;
       for (const x of [-1.28, -0.84, -0.40, 0.40, 0.84, 1.28]) {
         seatDummy.position.set(x, -0.96, z);
         seatDummy.rotation.y = Math.PI;
@@ -1200,32 +1200,32 @@ export class A320Scene {
     const inner = new THREE.MeshStandardMaterial({ color: 0x25343e, roughness: 0.88 });
     const panelEdge = new THREE.MeshStandardMaterial({ color: 0x111d25, metalness: 0.2, roughness: 0.5 });
     const switchGreen = new THREE.MeshStandardMaterial({ color: 0x1d4b42, emissive: 0x174b2d, emissiveIntensity: 0.25 });
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(3.58, 0.12, 7.4), inner);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(2.70, 0.12, 7.4), inner);
     floor.position.set(0, -1.43, -5.5);
     cockpit.add(floor);
-    const leftConsole = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 5.2), dark);
-    leftConsole.position.set(-1.65, -0.99, -6.6);
+    const leftConsole = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 5.2), dark);
+    leftConsole.position.set(-1.55, -0.99, -6.6);
     cockpit.add(leftConsole);
-    const rightConsole = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 5.2), dark);
-    rightConsole.position.set(1.65, -0.99, -6.6);
+    const rightConsole = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 5.2), dark);
+    rightConsole.position.set(1.55, -0.99, -6.6);
     cockpit.add(rightConsole);
 
     // Main instrument panel with four primary flight/navigation displays and
     // the two central ECAM screens in their own column.
-    const mainPanel = new THREE.Mesh(new THREE.BoxGeometry(3.66, 1.56, 0.42), panelEdge);
+    const mainPanel = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.45, 0.42), panelEdge);
     mainPanel.position.set(0, 0.50, -11.03);
     mainPanel.rotation.x = -0.08;
     cockpit.add(mainPanel);
     const screens = [
-      { x: -1.28, y: 0.78, kind: "PFD" },
-      { x: -0.43, y: 0.78, kind: "ND" },
-      { x: 0.43, y: 0.78, kind: "ND" },
-      { x: 1.28, y: 0.78, kind: "PFD" },
-      { x: -0.40, y: 0.08, kind: "ECAM" },
-      { x: 0.40, y: 0.08, kind: "ECAM" }
+      { x: -1.08, y: 0.78, kind: "PFD" },
+      { x: -0.36, y: 0.78, kind: "ND" },
+      { x: 0.36, y: 0.78, kind: "ND" },
+      { x: 1.08, y: 0.78, kind: "PFD" },
+      { x: -0.33, y: 0.08, kind: "ECAM" },
+      { x: 0.33, y: 0.08, kind: "ECAM" }
     ];
     for (const p of screens) {
-      const width = p.kind === "ECAM" ? 0.70 : 0.74;
+      const width = p.kind === "ECAM" ? 0.58 : 0.66;
       const height = p.kind === "ECAM" ? 0.52 : 0.60;
       const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.085, height + 0.085, 0.105), dark);
       frame.position.set(p.x, p.y, -10.78);
@@ -1246,21 +1246,21 @@ export class A320Scene {
     }
 
     // Glareshield/FCU with four rotary selectors and readable mode windows.
-    const glare = new THREE.Mesh(new THREE.BoxGeometry(3.66, 0.26, 0.66), dark);
-    glare.position.set(0, 1.55, -10.78);
+    const glare = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.26, 0.66), dark);
+    glare.position.set(0, 1.30, -10.78);
     cockpit.add(glare);
     const labels = ["SPD", "HDG", "ALT", "V/S"];
     labels.forEach((label, index) => {
-      const x = -1.28 + index * 0.85;
+      const x = -0.99 + index * 0.66;
       const labelMesh = this.makeTextPlate(label, 0.47, 0.16, 0x101f28, 0xc4d1d6);
-      labelMesh.position.set(x, 1.69, -10.42);
+      labelMesh.position.set(x, 1.39, -10.42);
       cockpit.add(labelMesh);
       const window = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.17, 0.08), panelEdge);
-      window.position.set(x, 1.46, -10.4);
+      window.position.set(x, 1.20, -10.4);
       cockpit.add(window);
       const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.12, 20), metal);
       knob.rotation.x = Math.PI / 2;
-      knob.position.set(x, 1.35, -10.39);
+      knob.position.set(x, 1.08, -10.39);
       cockpit.add(knob);
       this.registerClickable(knob, `fcu-${label.toLowerCase()}`);
     });
@@ -1394,7 +1394,7 @@ export class A320Scene {
         cockpit.add(knob);
       }
     }
-    const overhead = new THREE.Mesh(new THREE.BoxGeometry(3.42, 0.12, 2.35), dark);
+    const overhead = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 2.35), dark);
     overhead.position.set(0, 1.60, -9.55);
     overhead.rotation.x = -0.48;
     cockpit.add(overhead);
@@ -1402,7 +1402,7 @@ export class A320Scene {
     switchNames.forEach((name, index) => {
       const column = index % 4;
       const row = Math.floor(index / 4);
-      const x = -1.22 + column * 0.81;
+      const x = -0.90 + column * 0.60;
       const z = -10.28 + row * 0.55;
       const sw = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.10, 0.17), index === 1 ? switchGreen : metal);
       sw.position.set(x, 1.54, z);
