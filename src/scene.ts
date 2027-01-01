@@ -327,6 +327,7 @@ export class A320Scene {
   private readonly oceanMaterials = new Set<THREE.MeshPhysicalMaterial>();
   private readonly wetSurfaces = new Set<THREE.MeshPhysicalMaterial>();
   private readonly nightMaterials: Array<{ material: THREE.MeshStandardMaterial; day: number; night: number }> = [];
+  private readonly nightLights: Array<{ light: THREE.PointLight; day: number; night: number }> = [];
   private elapsedSeconds = 0;
   private lastEnvironmentLabelSeconds = 0;
   private particleSeed = 982451653;
@@ -1177,6 +1178,7 @@ export class A320Scene {
       color: 0xa8dcff, emissive: 0x71bfff, emissiveIntensity: 2.2,
       roughness: 0.24, metalness: 0.12, toneMapped: false
     });
+    this.nightMaterials.push({ material: runwayLightMaterial, day: 0.18, night: 2.2 });
     const runwayLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 8, 6), runwayLightMaterial, 40);
     let lightIndex = 0;
     for (const side of [-1, 1]) for (let z = -1370; z <= 310; z += 90) {
@@ -1289,6 +1291,7 @@ export class A320Scene {
       color: 0x31566b, metalness: 0.28, roughness: 0.24,
       emissive: 0xffa66d, emissiveIntensity: 0.19, toneMapped: false
     });
+    this.nightMaterials.push({ material: windowMaterial, day: 0.025, night: 0.42 });
     const terminalWindows = new THREE.InstancedMesh(new THREE.BoxGeometry(5.7, 6.7, 0.28), windowMaterial, 50);
     const bay = new THREE.Object3D();
     let bayIndex = 0;
@@ -1309,6 +1312,8 @@ export class A320Scene {
       color: 0xf05dbb, emissive: 0xa01872, emissiveIntensity: 0.52,
       metalness: 0.15, roughness: 0.3, toneMapped: false
     });
+    this.nightMaterials.push({ material: cyanTrim, day: 0.06, night: 0.62 });
+    this.nightMaterials.push({ material: magentaTrim, day: 0.035, night: 0.34 });
     for (const z of [-33, 33]) {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(194, 0.12, 0.16), cyanTrim);
       strip.position.set(0, 19.0, z);
@@ -1390,6 +1395,7 @@ export class A320Scene {
       color: 0xffe6c5, emissive: 0xffb878, emissiveIntensity: 3.2,
       toneMapped: false, roughness: 0.18
     });
+    this.nightMaterials.push({ material: lampMaterial, day: 0.12, night: 2.4 });
     const shaftMaterial = new THREE.MeshBasicMaterial({
       color: 0x84cfff, transparent: true, opacity: 0.032,
       blending: THREE.AdditiveBlending, depthWrite: false,
@@ -1409,6 +1415,7 @@ export class A320Scene {
       beam.position.y = 11;
       mast.add(beam);
       const practical = new THREE.PointLight(0x8bcfff, 18, 150, 2);
+      this.nightLights.push({ light: practical, day: 0, night: 18 });
       practical.position.y = 23.8;
       mast.add(practical);
       environment.add(mast);
@@ -1713,6 +1720,7 @@ export class A320Scene {
     this.oceanMaterials.clear();
     this.wetSurfaces.clear();
     this.nightMaterials.length = 0;
+    this.nightLights.length = 0;
     this.disposeGroupContents(this.terrainLayer);
     this.disposeGroupContents(this.airportLayer);
 
@@ -2027,6 +2035,9 @@ export class A320Scene {
     }
     for (const entry of this.nightMaterials) {
       entry.material.emissiveIntensity = THREE.MathUtils.lerp(entry.day, entry.night, 1 - daylight);
+    }
+    for (const entry of this.nightLights) {
+      entry.light.intensity = THREE.MathUtils.lerp(entry.day, entry.night, 1 - daylight);
     }
     for (const material of this.oceanMaterials) {
       const uniforms = material.userData["oceanUniforms"] as { uOceanTime: { value: number } } | undefined;
