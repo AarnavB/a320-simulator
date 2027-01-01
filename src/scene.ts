@@ -147,18 +147,6 @@ function ridgedMultifractal(x: number, z: number): number {
   return normaliser > 0 ? sum / normaliser : 0;
 }
 
-function terrainHeight(east: number, south: number): number {
-  const broad =
-    Math.sin(east * 0.00032) * 13 +
-    Math.cos(south * 0.00039) * 11 +
-    Math.sin((east + south) * 0.00021) * 7;
-  const ridges = (ridgedMultifractal(east * 0.00019 + 13.7, south * 0.00019 - 8.2) - 0.40) * 112;
-  const secondaryRidges = (ridgedMultifractal(east * 0.00058 - 5.1, south * 0.00058 + 17.4) - 0.38) * 18;
-  const detail = (smoothNoise(east * 0.004, south * 0.004) - 0.5) * 4.2;
-  const airportFlattening = THREE.MathUtils.smoothstep(Math.hypot(east, south), 720, 1850);
-  return (broad + ridges + secondaryRidges + detail) * airportFlattening;
-}
-
 function makeWorldWaterGeometry(
   terrain: THREE.BufferGeometry,
   tileEast: number,
@@ -300,15 +288,6 @@ function makeProceduralTerrainGeometry(
   geometry.computeVertexNormals();
   surfaceGeometry(geometry);
   return geometry;
-}
-
-function mercatorTile(lat: number, lon: number, zoom: number): { x: number; y: number; fx: number; fy: number } {
-  const n = 2 ** zoom;
-  const clampedLat = THREE.MathUtils.clamp(lat, -85.05112878, 85.05112878);
-  const xFloat = (lon + 180) / 360 * n;
-  const latRad = clampedLat * Math.PI / 180;
-  const yFloat = (1 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2 * n;
-  return { x: Math.floor(xFloat), y: Math.floor(yFloat), fx: xFloat, fy: yFloat };
 }
 
 function proceduralMaps(): { normal: THREE.CanvasTexture; roughness: THREE.CanvasTexture; ao: THREE.CanvasTexture } {
