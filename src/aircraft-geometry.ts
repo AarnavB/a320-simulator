@@ -66,8 +66,8 @@ export const A320_FIN_STATIONS: VerticalSurfaceStation[] = [
   { height: 1.75, chord: 5.95, leadingZ: 10.15 },
   { height: 3.2, chord: 5.45, leadingZ: 10.55 },
   { height: 5.4, chord: 4.45, leadingZ: 11.35 },
-  { height: 7.7, chord: 3.05, leadingZ: 12.65 },
-  { height: 9.55, chord: 1.55, leadingZ: 14.20 }
+  { height: 7.15, chord: 3.05, leadingZ: 12.65 },
+  { height: 8.86, chord: 1.55, leadingZ: 14.20 }
 ];
 
 function addQuad(
