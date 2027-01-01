@@ -503,11 +503,11 @@ export class A320Simulation {
     let maxWheelSlipAngleDeg = 0;
     if (s.onGround) {
       const wheelContacts = [
-        { x: 12.2, y: 0, z: 1.45, radius: 0.4, share: 0.12, nose: true },
-        { x: -4.1, y: -5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false },
-        { x: -5.2, y: -5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false },
-        { x: -4.1, y: 5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false },
-        { x: -5.2, y: 5.5, z: 1.55, radius: 0.52, share: 0.22, nose: false }
+        { x: 12.2, y: 0, z: GROUND_CLEARANCE_M, radius: 0.4, share: 0.12, nose: true },
+        { x: -4.1, y: -5.5, z: GROUND_CLEARANCE_M, radius: 0.52, share: 0.22, nose: false },
+        { x: -5.2, y: -5.5, z: GROUND_CLEARANCE_M, radius: 0.52, share: 0.22, nose: false },
+        { x: -4.1, y: 5.5, z: GROUND_CLEARANCE_M, radius: 0.52, share: 0.22, nose: false },
+        { x: -5.2, y: 5.5, z: GROUND_CLEARANCE_M, radius: 0.52, share: 0.22, nose: false }
       ];
       const totalNormalLoad = Math.max(0, this.config.massKg * G - liftN * Math.cos(phi));
       const noseSteering = c.yaw * 0.42 * (1 - smoothstep(airspeed, 12, 35));
