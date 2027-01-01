@@ -387,6 +387,7 @@ export class A320Scene {
     group: THREE.Group;
     kind: "flap" | "slat" | "aileron" | "spoiler" | "elevator" | "rudder";
     side: number;
+    index?: number;
     baseZ: number;
     baseY: number;
   }> = [];
@@ -773,7 +774,10 @@ export class A320Scene {
       this.collisionMeshes.push(winglet);
 
       // Independent high-lift slat sections along the leading edge.
-      for (const [index, range] of [[0, [2.0, 5.0]], [1, [5.35, 8.2]], [2, [8.55, 11.35]], [3, [11.7, 15.3]]] as const) {
+      for (const [index, range] of [
+        [0, [2.0, 5.0]], [1, [5.35, 8.2]], [2, [8.55, 11.35]],
+        [3, [11.7, 15.3]], [4, [15.45, 17.15]]
+      ] as const) {
         const centre = (range[0] + range[1]) * 0.5;
         const inner = surfacePointAtSpan(A320_WING_STATIONS, range[0]);
         const outer = surfacePointAtSpan(A320_WING_STATIONS, range[1]);
@@ -866,7 +870,7 @@ export class A320Scene {
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
-        this.movingSurfaces.push({ group: panel, kind: "spoiler", side, baseZ: panel.position.z, baseY: panel.position.y });
+        this.movingSurfaces.push({ group: panel, kind: "spoiler", side, index, baseZ: panel.position.z, baseY: panel.position.y });
       });
 
       // Horizontal stabilizer/elevator sections.
@@ -1165,7 +1169,7 @@ export class A320Scene {
 
     // Passenger cabin furnishings are inside the pressure shell. Instancing
     // keeps this interior at one draw call per seat component type.
-    const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(2.70, 0.12, 24.0), darkBlue);
+    const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(2.70, 0.12, 18.6), darkBlue);
     cabinFloor.position.set(0, -1.42, 4.3);
     this.aircraft.add(cabinFloor);
     const seatShellMaterial = new THREE.MeshStandardMaterial({ color: 0x24445d, roughness: 0.86 });
@@ -1176,7 +1180,7 @@ export class A320Scene {
     const seatDummy = new THREE.Object3D();
     let seatIndex = 0;
     for (let row = 0; row < 26; row++) {
-      const z = -4.4 + row * 0.66;
+      const z = -4.4 + row * 0.74;
       for (const x of [-1.22, -0.80, -0.38, 0.38, 0.80, 1.22]) {
         seatDummy.position.set(x, -0.96, z);
         seatDummy.rotation.y = Math.PI;
@@ -3151,10 +3155,16 @@ export class A320Scene {
           targetVertical -= flapExtension * 0.055;
           break;
         case "aileron":
-          targetX = -surface.side * controls.roll * THREE.MathUtils.degToRad(18);
+          targetX = -surface.side * controls.roll * THREE.MathUtils.degToRad(18) +
+            flapAngle * 0.20;
           break;
         case "spoiler":
           targetX = -controls.spoilers * THREE.MathUtils.degToRad(52);
+          // Spoilers 2–5 assist roll on the down-going wing; spoiler 1 is
+          // reserved for symmetric speed-brake/ground-spoiler deployment.
+          if ((surface.index ?? 0) >= 1) {
+            targetX -= Math.max(0, surface.side * controls.roll) * THREE.MathUtils.degToRad(28);
+          }
           break;
         case "elevator":
           targetX = -controls.pitch * THREE.MathUtils.degToRad(23);
