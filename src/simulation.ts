@@ -441,7 +441,7 @@ export class A320Simulation {
     const thrustN = this.config.maxThrustN * throttleAboveIdle * densityRatio * ramRecovery * antiIcePenalty;
 
     // Provisional lift/drag curves. Flaps increase lift and drag; spoilers reduce lift.
-    const flapLiftIncrement = [0, 0.22, 0.43, 0.63][flaps];
+    const flapLiftIncrement = [0, 0.5, 0.85, 1.15][flaps];
     const flapDragIncrement = [0, 0.012, 0.032, 0.058][flaps];
     const stallAlphaRad = (15 + flaps * 1.1) * RADIANS_PER_DEGREE;
     const alphaZeroLiftRad = 2 * RADIANS_PER_DEGREE;
@@ -576,7 +576,7 @@ export class A320Simulation {
       const takeoffReady =
         velocity.u >= 74 &&
         s.pitchDeg >= 4.5 &&
-        liftWorldN >= weightN * 0.82 &&
+        liftWorldN >= weightN &&
         c.gearDown;
 
       if (takeoffReady) {
