@@ -527,12 +527,28 @@ export class A320Simulation {
 
     const rollMomentCoefficient = -0.13 * beta - 0.52 * pHat + 0.085 * c.roll;
     const rotationBlend = smoothstep(airspeed, 68, 70);
-    // Simplified pitch-axis command: the sidestick sets a bounded target angle of
-    // attack, and the aerodynamic moment drives alpha toward it with rate damping.
-    // It is not an Airbus normal-law implementation; stall detection remains active.
-    const pitchControlAuthority = s.onGround ? rotationBlend : 1;
-    const commandedAlphaRad =
-      alphaZeroLiftRad + clamp(c.pitch, -1, 1) * 0.15 * pitchControlAuthority;
+    // Approximate 1-g trim alpha from current dynamic pressure and flap lift.
+    // This gives neutral stick a speed-dependent level-flight reference.
+    const effectiveLiftArea = Math.max(
+      1,
+      qbar * this.config.wingAreaM2 * spoilerLiftFactor * groundEffectFactor
+    );
+    const requiredLiftCoefficient = this.config.massKg * G / effectiveLiftArea;
+    const trimAlphaRad = clamp(
+      alphaZeroLiftRad + (requiredLiftCoefficient - flapLiftIncrement) / 5.2,
+      2 * RADIANS_PER_DEGREE,
+      stallAlphaRad - 2 * RADIANS_PER_DEGREE
+    );
+
+    // Pilot pitch is an offset from the trimmed alpha in flight. On the runway
+    // it only adds rotation authority as the aircraft approaches Vr.
+    const commandedAlphaRad = s.onGround
+      ? alphaZeroLiftRad + clamp(c.pitch, -1, 1) * 0.15 * rotationBlend
+      : clamp(
+          trimAlphaRad + clamp(c.pitch, -1, 1) * 0.055,
+          0,
+          stallAlphaRad - 1.5 * RADIANS_PER_DEGREE
+        );
     const pitchMomentCoefficient =
       -0.85 * (alpha - commandedAlphaRad) -
       7.5 * qHat;
