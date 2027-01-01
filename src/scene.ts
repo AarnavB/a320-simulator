@@ -388,6 +388,7 @@ export class A320Scene {
     baseY: number;
   }> = [];
   private readonly mainGearAssemblies: Array<{ group: THREE.Group; side: number }> = [];
+  private horizontalStabilizerAssembly?: THREE.Group;
   private readonly mainGearDoors: Array<{ group: THREE.Group; side: number }> = [];
   private noseGearAssembly?: THREE.Group;
   private readonly noseGearDoors: THREE.Group[] = [];
@@ -736,6 +737,9 @@ export class A320Scene {
 
     // Main wings are closed cambered airfoil shells with sweep, taper and
     // dihedral. Their outer tips terminate at +/-17.9 m (35.8 m total span).
+    const horizontalStabilizer = new THREE.Group();
+    horizontalStabilizer.name = "Trimmable horizontal stabilizer assembly";
+    horizontalStabilizer.position.set(0, 1.10, 12.20);
     for (const side of [-1, 1] as const) {
       const wing = new THREE.Mesh(createLiftingSurfaceGeometry(A320_WING_STATIONS, side, 0.12, 5, 28), skin);
       wing.name = side < 0 ? "Left tapered wing airfoil" : "Right tapered wing airfoil";
@@ -863,7 +867,8 @@ export class A320Scene {
       tail.name = side < 0 ? "Left horizontal stabilizer" : "Right horizontal stabilizer";
       tail.castShadow = true;
       tail.receiveShadow = true;
-      this.aircraft.add(tail);
+      tail.position.set(0, -1.10, -12.20);
+      horizontalStabilizer.add(tail);
       this.collisionMeshes.push(tail);
 
       const tailRange: [number, number] = [1.25, 5.75];
@@ -874,7 +879,11 @@ export class A320Scene {
       const elevatorHinge = 0.68;
       const elevator = new THREE.Group();
       elevator.name = `${side < 0 ? "Left" : "Right"} elevator`;
-      elevator.position.set(side * tailCentre, tailBase.baseY, tailBase.leadingZ + tailBase.chord * elevatorHinge);
+      elevator.position.set(
+        side * tailCentre,
+        tailBase.baseY - 1.10,
+        tailBase.leadingZ + tailBase.chord * elevatorHinge - 12.20
+      );
       elevator.scale.x = side;
       const elevatorMesh = new THREE.Mesh(
         createControlPanelGeometry(
@@ -887,7 +896,7 @@ export class A320Scene {
       );
       elevatorMesh.castShadow = true;
       elevator.add(elevatorMesh);
-      this.aircraft.add(elevator);
+      horizontalStabilizer.add(elevator);
       this.collisionMeshes.push(elevatorMesh);
       this.movingSurfaces.push({ group: elevator, kind: "elevator", side, baseZ: elevator.position.z, baseY: elevator.position.y });
 
@@ -952,6 +961,8 @@ export class A320Scene {
       this.aircraft.add(glow);
       this.engineGlow.push(glow);
     }
+    this.aircraft.add(horizontalStabilizer);
+    this.horizontalStabilizerAssembly = horizontalStabilizer;
 
     // Correctly scaled swept fin and its separately hinged rudder.
     const fin = new THREE.Mesh(createVerticalFinGeometry(A320_FIN_STATIONS, 0.10, 16, 24), darkBlue);
@@ -1133,7 +1144,7 @@ export class A320Scene {
     let seatIndex = 0;
     for (let row = 0; row < 26; row++) {
       const z = -4.4 + row * 0.66;
-      for (const x of [-1.28, -0.84, -0.40, 0.40, 0.84, 1.28]) {
+      for (const x of [-1.22, -0.80, -0.38, 0.38, 0.80, 1.22]) {
         seatDummy.position.set(x, -0.96, z);
         seatDummy.rotation.y = Math.PI;
         seatDummy.scale.set(1, 1, 1);
@@ -1402,7 +1413,7 @@ export class A320Scene {
     switchNames.forEach((name, index) => {
       const column = index % 4;
       const row = Math.floor(index / 4);
-      const x = -0.90 + column * 0.60;
+      const x = -0.78 + column * 0.52;
       const z = -10.28 + row * 0.55;
       const sw = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.10, 0.17), index === 1 ? switchGreen : metal);
       sw.position.set(x, 1.54, z);
@@ -3093,7 +3104,7 @@ export class A320Scene {
   private animateAircraftSystems(controls: FlightControls, state: FlightState, dt: number): void {
     const step = Math.min(0.12, Math.max(0, dt));
     const blend = 1 - Math.exp(-step * 11);
-    const flapDegrees = [0, 10, 22, 32];
+    const flapDegrees = [0, 10, 20, 40];
     const flapExtension = [0, 0.34, 0.68, 1][controls.flaps];
     const flapAngle = THREE.MathUtils.degToRad(flapDegrees[controls.flaps]);
 
@@ -3168,6 +3179,13 @@ export class A320Scene {
 
     const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
     for (const fan of this.engineFans) fan.rotation.z += step * n1 * 185;
+    if (this.horizontalStabilizerAssembly) {
+      this.horizontalStabilizerAssembly.rotation.x = THREE.MathUtils.lerp(
+        this.horizontalStabilizerAssembly.rotation.x,
+        -controls.pitch * THREE.MathUtils.degToRad(2.2),
+        blend * 0.35
+      );
+    }
 
     const beaconBlink = controls.beaconOn && Math.sin(state.flightTime * Math.PI * 3.6) > -0.25;
     const beaconIntensity = beaconBlink ? 1.7 : 0.025;
