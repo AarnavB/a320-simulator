@@ -297,6 +297,7 @@ export class A320Scene {
   private readonly bloomPass: UnrealBloomPass;
   private readonly motionBlurPass: ShaderPass;
   private readonly godRayPass: ShaderPass;
+  private readonly anamorphicPass: ShaderPass;
   private readonly ssrPass?: SSRPass;
   private readonly highQuality: boolean;
   private readonly hemisphereLight: THREE.HemisphereLight;
@@ -599,6 +600,42 @@ export class A320Scene {
       `
     });
     this.composer.addPass(this.godRayPass);
+    this.anamorphicPass = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uStrength: { value: 0 }, uAspect: { value: renderWidth / Math.max(renderHeight, 1) } },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float uStrength;
+        uniform float uAspect;
+        varying vec2 vUv;
+        void main() {
+          vec2 centred = (vUv - 0.5) * 2.0;
+          vec2 lensUv = 0.5 + centred * (1.0 + 0.010 * dot(centred, centred));
+          lensUv = clamp(lensUv, vec2(0.001), vec2(0.999));
+          float chroma = 0.00065 * uStrength;
+          vec3 colour;
+          colour.r = texture2D(tDiffuse, lensUv + vec2(chroma, 0.0)).r;
+          colour.g = texture2D(tDiffuse, lensUv).g;
+          colour.b = texture2D(tDiffuse, lensUv - vec2(chroma, 0.0)).b;
+          float flare = 0.0;
+          for (int i = -5; i <= 5; i++) {
+            vec2 sampleUv = lensUv + vec2(float(i) * 0.0038 * (1.0 / max(uAspect, 0.35)), 0.0);
+            vec3 sampleColour = texture2D(tDiffuse, clamp(sampleUv, vec2(0.001), vec2(0.999))).rgb;
+            float luma = dot(sampleColour, vec3(0.2126, 0.7152, 0.0722));
+            flare += max(luma - 0.86, 0.0) * (1.0 - abs(float(i)) / 7.0);
+          }
+          colour += vec3(0.22, 0.52, 0.76) * flare * uStrength * 0.0012;
+          colour += vec3(1.0, 0.48, 0.25) * flare * uStrength * 0.00055;
+          float vignette = smoothstep(1.34, 0.34, length(centred));
+          colour *= mix(0.84, 1.0, vignette);
+          gl_FragColor = vec4(colour, 1.0);
+        }
+      `
+    });
+    this.composer.addPass(this.anamorphicPass);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(renderWidth, renderHeight), this.highQuality ? 0.16 : 0.11, 0.34, 0.92);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -1995,6 +2032,7 @@ export class A320Scene {
     (this.snowPoints.material as THREE.PointsMaterial).opacity = 0.78 * this.snowStrength;
     this.bloomPass.strength = 0.085 + (1 - daylight) * 0.025 + Math.max(this.rainStrength, this.snowStrength) * 0.012;
     this.godRayPass.uniforms["uStrength"].value = daylight * (1 - this.cloudCoverage) * 0.62;
+    this.anamorphicPass.uniforms["uStrength"].value = daylight * (1 - this.cloudCoverage) * 0.62;
   }
 
   private updateWeatherParticles(dt: number): void {
@@ -2212,6 +2250,7 @@ export class A320Scene {
     const height = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(width, height, false);
     this.composer.setSize(width, height);
+    this.anamorphicPass.uniforms["uAspect"].value = width / Math.max(height, 1);
     this.camera.aspect = width / Math.max(height, 1);
     this.camera.updateProjectionMatrix();
   };
