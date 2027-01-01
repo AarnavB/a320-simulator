@@ -641,3 +641,8 @@ body.camera-cockpit .quickbar:focus-within {
     transition: none !important;
   }
 }
+
+.quick-island {
+  border-color: rgba(190, 225, 240, .17);
+  box-shadow: 0 20px 58px rgba(1, 8, 14, .34), 0 2px 12px rgba(1, 8, 14, .2);
+}
