@@ -9,20 +9,28 @@ app.innerHTML = `
   <canvas id="sim-canvas" aria-label="Interactive three-dimensional Airbus A320 flight simulator"></canvas>
   <div class="vignette"></div>
   <header class="topbar">
-    <div class="brand"><div class="brand-mark">A<span>320</span></div><div><strong>FLIGHT DECK</strong><small>ENGINEERING SIMULATION · v0.1</small></div></div>
-    <div class="top-actions">
+    <div class="brand glass brand-island">
+      <div class="brand-mark">A<span>320</span></div>
+      <div class="brand-copy">
+        <strong>FLIGHT DECK</strong>
+        <small><span id="route-status">AURA → LYRA</span><i>·</i><span id="flight-clock">00:00:00</span></small>
+      </div>
+    </div>
+    <div class="top-actions glass nav-island">
       <span class="sim-state" id="sim-state"><i></i> PRE-FLIGHT</span>
-      <button class="top-button" data-open="flight"><span>✈</span> FLIGHT PLAN</button>
-      <button class="top-button" data-open="airports"><span>◎</span> AIRPORTS</button>
-      <button class="top-button" data-camera="cockpit">COCKPIT VIEW</button>
-      <button class="top-button icon-button" id="sound-toggle" title="Toggle audio">♫</button>
+      <button class="top-button" data-open="flight"><span>↗</span> Flight plan</button>
+      <button class="top-button" data-open="airports"><span>◎</span> Airports</button>
+      <button class="top-button" data-camera="cockpit">Cockpit</button>
+      <button class="top-button icon-button" id="sound-toggle" title="Toggle audio" aria-label="Toggle audio">♫</button>
     </div>
   </header>
 
-  <section class="hud-left glass">
-    <div class="hud-title">PRIMARY FLIGHT DATA <span class="live-dot"></span></div>
-    <div class="hud-big"><span id="hud-speed">000</span><small>KT</small></div>
-    <div class="hud-label">INDICATED AIRSPEED</div>
+  <section class="hud-left glass flight-island" aria-label="Primary flight data">
+    <div class="hud-title"><span>FLIGHT DATA</span><span class="live-badge"><i class="live-dot"></i> LIVE</span></div>
+    <div class="primary-readout">
+      <div class="hud-big"><span id="hud-speed">000</span><small>KT</small></div>
+      <div class="hud-label">INDICATED AIRSPEED</div>
+    </div>
     <div class="hud-grid">
       <div><span>ALTITUDE</span><strong id="hud-altitude">00000</strong><small>FT</small></div>
       <div><span>HEADING</span><strong id="hud-heading">000</strong><small>°</small></div>
@@ -32,9 +40,9 @@ app.innerHTML = `
     <div class="attitude-strip"><span id="hud-bank">BANK 0.0°</span><span id="hud-pitch">PITCH 0.0°</span><span id="hud-g">1.0 G</span></div>
   </section>
 
-  <section class="hud-right glass">
-    <div class="hud-title">AIRCRAFT SYSTEMS</div>
-    <div class="system-row"><span>ENG 1 / 2</span><strong id="hud-engines" class="status-off">OFFLINE</strong></div>
+  <section class="hud-right glass systems-island" aria-label="Aircraft systems">
+    <div class="hud-title"><span>AIRCRAFT SYSTEMS</span><span class="system-indicator"></span></div>
+    <div class="system-row"><span>ENGINES</span><strong id="hud-engines" class="status-off">OFFLINE</strong></div>
     <div class="system-row"><span>ENGINE N1</span><strong id="hud-n1">0 / 0%</strong></div>
     <div class="system-row"><span>FUEL ON BOARD</span><strong id="hud-fuel">11,800 KG</strong></div>
     <div class="system-row"><span>FLAPS / SLATS</span><strong id="hud-flaps">1</strong></div>
@@ -45,14 +53,14 @@ app.innerHTML = `
     <div class="warning-line" id="warning-line">ALL SYSTEMS STANDBY</div>
   </section>
 
-  <div class="quickbar glass">
-    <button data-open="flight"><b>FPL</b><small>FLIGHT PLAN</small></button>
-    <button data-open="airports"><b>APT</b><small>AIRPORTS</small></button>
-    <button data-open="systems"><b>SYS</b><small>SYSTEMS</small></button>
-    <button data-camera="chase"><b>EXT</b><small>EXTERNAL</small></button>
-    <button data-camera="tower"><b>TWR</b><small>TOWER</small></button>
+  <nav class="quickbar glass quick-island" aria-label="Simulator tools">
+    <button data-open="flight"><b>↗</b><small>FLIGHT PLAN</small></button>
+    <button data-open="airports"><b>◎</b><small>AIRPORTS</small></button>
+    <button data-open="systems"><b>⌘</b><small>SYSTEMS</small></button>
+    <button data-camera="chase"><b>◈</b><small>EXTERNAL</small></button>
+    <button data-camera="tower"><b>⌑</b><small>TOWER</small></button>
     <button id="pause-button"><b>Ⅱ</b><small>PAUSE</small></button>
-  </div>
+  </nav>
 
   <aside class="drawer glass" id="drawer">
     <div class="drawer-head">
@@ -133,10 +141,7 @@ app.innerHTML = `
     </div>
   </div>
 
-  <div class="bottom-status">
-    <span id="route-status">AURA → LYRA</span><i></i><span id="flight-clock">00:00:00</span><i></i><span id="world-status">AURELIA WORLD GENERATING</span><i></i><span id="environment-status">SIM 16:36 · DAY / CLEAR</span>
-    <span class="map-attribution">AURELIA WORLD ENGINE · 12 AIRPORTS · PROCEDURAL TERRAIN / ROADS / TRAFFIC</span>
-  </div>
+  <div class="bottom-status" aria-hidden="true"><span id="world-status">AURELIA WORLD GENERATING</span><span id="environment-status">SIM 16:36 · DAY / CLEAR</span></div>
 
   <div id="toast" class="toast"></div>
   <div id="crash-overlay" class="crash-overlay hidden"><div class="crash-card"><span>FLIGHT TERMINATED</span><h1>CRASH DETECTED</h1><p id="crash-reason"></p><button id="restart-flight">RESTART AT DEPARTURE</button></div></div>
