@@ -1400,7 +1400,97 @@ export class A320Scene {
       environment.add(vehicle);
     }
 
+    this.buildProceduralCity(environment);
     this.buildAirportVegetation(environment);
+  }
+
+  private buildProceduralCity(parent: THREE.Group): void {
+    // A compact procedural skyline ring gives the local map readable urban
+    // scale without pretending to be a surveyed copy of the selected airport.
+    const size = 128;
+    const facadeCanvas = document.createElement("canvas");
+    const emissiveCanvas = document.createElement("canvas");
+    facadeCanvas.width = facadeCanvas.height = size;
+    emissiveCanvas.width = emissiveCanvas.height = size;
+    const facadeContext = facadeCanvas.getContext("2d")!;
+    const emissiveContext = emissiveCanvas.getContext("2d")!;
+    facadeContext.fillStyle = "#273848";
+    facadeContext.fillRect(0, 0, size, size);
+    emissiveContext.fillStyle = "#000000";
+    emissiveContext.fillRect(0, 0, size, size);
+    let seed = 4117;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let y = 6; y < size - 5; y += 12) {
+      for (let x = 6; x < size - 5; x += 11) {
+        const lit = random() > 0.57;
+        const cool = random() > 0.82;
+        facadeContext.fillStyle = lit ? (cool ? "#4e8998" : "#b47c4e") : "#101d2a";
+        facadeContext.fillRect(x, y, 5, 7);
+        if (lit) {
+          emissiveContext.fillStyle = cool ? "#24bfe3" : "#d98c4f";
+          emissiveContext.fillRect(x, y, 5, 7);
+        }
+      }
+    }
+    const facadeMap = new THREE.CanvasTexture(facadeCanvas);
+    facadeMap.colorSpace = THREE.SRGBColorSpace;
+    facadeMap.magFilter = THREE.LinearFilter;
+    const emissiveMap = new THREE.CanvasTexture(emissiveCanvas);
+    emissiveMap.colorSpace = THREE.SRGBColorSpace;
+    emissiveMap.magFilter = THREE.LinearFilter;
+    const buildingMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff, map: facadeMap, emissive: 0xffffff, emissiveMap,
+      emissiveIntensity: 0.16, metalness: 0.12, roughness: 0.72
+    });
+    this.nightMaterials.push({ material: buildingMaterial, day: 0.10, night: 0.88 });
+    const roofMaterial = new THREE.MeshStandardMaterial({
+      color: 0x536271, metalness: 0.48, roughness: 0.56
+    });
+    const count = this.highQuality ? 520 : 300;
+    const buildings = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), buildingMaterial, count);
+    const roofs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.08, 1), roofMaterial, count);
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    let placed = 0;
+    for (let attempt = 0; attempt < count * 3 && placed < count; attempt++) {
+      const angle = random() * Math.PI * 2;
+      const radius = 820 + random() * 2850;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      const insideRunway = Math.abs(x) < 390 && z > -1900 && z < 850;
+      const insideTerminal = x > 100 && x < 800 && z > -850 && z < 140;
+      if (insideRunway || insideTerminal) continue;
+
+      const width = 14 + random() * 38;
+      const depth = 14 + random() * 42;
+      const height = random() > 0.975 ? 92 + random() * 72 : 13 + Math.pow(random(), 1.55) * 72;
+      const base = terrainHeight(x, z);
+      dummy.position.set(x, base + height / 2, z);
+      dummy.rotation.y = (Math.floor(random() * 4) * Math.PI) / 2;
+      dummy.scale.set(width, height, depth);
+      dummy.updateMatrix();
+      buildings.setMatrixAt(placed, dummy.matrix);
+      const hue = 0.56 + random() * 0.08;
+      tint.setHSL(hue, 0.12 + random() * 0.16, 0.62 + random() * 0.18);
+      buildings.setColorAt(placed, tint);
+
+      dummy.position.y = base + height + 0.055;
+      dummy.scale.set(width * 1.04, 1, depth * 1.04);
+      dummy.updateMatrix();
+      roofs.setMatrixAt(placed, dummy.matrix);
+      placed++;
+    }
+    buildings.count = placed;
+    roofs.count = placed;
+    buildings.instanceMatrix.needsUpdate = true;
+    roofs.instanceMatrix.needsUpdate = true;
+    if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
+    buildings.castShadow = true;
+    buildings.receiveShadow = true;
+    parent.add(buildings, roofs);
   }
 
   private buildAirportVegetation(parent: THREE.Group): void {
