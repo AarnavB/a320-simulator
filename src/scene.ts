@@ -2035,32 +2035,62 @@ export class A320Scene {
     this.streamVisibleTerrain(true);
   }
 
-  private createWorldTile(tileX: number, tileZ: number): THREE.Group {
+  private terrainSegmentsForDistance(distance: number): number {
+    if (this.lowPowerDevice) return distance < 8500 ? 32 : distance < 18500 ? 16 : 8;
+    return distance < 9000 ? 48 : distance < 20000 ? 24 : 12;
+  }
+
+  private createWorldTile(candidate: TerrainTileCandidate, data: TerrainChunkData): THREE.Group {
+    const { tileX, tileZ, segments, key } = candidate;
     const tileOriginX = tileX * WORLD_TILE_METERS;
     const tileOriginZ = tileZ * WORLD_TILE_METERS;
     const group = new THREE.Group();
     group.name = `aurelia-world-tile-${tileX}-${tileZ}`;
+    group.userData["lodSegments"] = segments;
     group.position.set(tileOriginX, -this.worldOriginElevationM, tileOriginZ);
 
-    const geometry = makeProceduralTerrainGeometry(WORLD_TILE_METERS, tileOriginX, tileOriginZ);
-    const terrainMaterial = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.97, metalness: 0,
-      side: THREE.DoubleSide
-    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
+    geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
+    geometry.computeVertexNormals();
+    surfaceGeometry(geometry);
+
+    const terrainMaterial = sharedMaterial("world-terrain-material", () =>
+      new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.97, metalness: 0, side: THREE.DoubleSide
+      })
+    );
     const terrain = new THREE.Mesh(geometry, terrainMaterial);
-    terrain.name = "Procedural ridged terrain";
+    terrain.name = `Terrain LOD ${segments}`;
     terrain.receiveShadow = true;
     terrain.castShadow = false;
     group.add(terrain);
 
-    const waterGeometry = makeWorldWaterGeometry(geometry, tileOriginX, tileOriginZ);
-    if (waterGeometry) {
-      const waterMaterial = makeOceanMaterial();
-      this.oceanMaterials.add(waterMaterial);
+    // A deep perimeter skirt hides cracks between adjacent LOD rings. The
+    // shared tile boundaries remain exactly aligned in world coordinates.
+    const skirt = new THREE.Mesh(
+      makeTerrainSkirtGeometry(data.positions, segments, 140),
+      sharedMaterial("world-terrain-skirt-material", () =>
+        new THREE.MeshStandardMaterial({ color: 0x55664e, roughness: 1, side: THREE.DoubleSide })
+      )
+    );
+    skirt.name = "Terrain LOD seam skirt";
+    skirt.castShadow = false;
+    skirt.receiveShadow = false;
+    group.add(skirt);
+
+    if (data.waterIndices.length > 0) {
+      const waterGeometry = new THREE.BufferGeometry();
+      waterGeometry.setAttribute("position", new THREE.BufferAttribute(data.waterPositions, 3));
+      waterGeometry.setIndex(new THREE.BufferAttribute(data.waterIndices, 1));
+      waterGeometry.computeVertexNormals();
+      const waterMaterial = sharedMaterial("world-ocean-material", () => makeOceanMaterial());
+      this.oceanMaterials.add(waterMaterial as THREE.MeshPhysicalMaterial);
       const water = new THREE.Mesh(waterGeometry, waterMaterial);
       water.name = "Aurelia sea, lakes and river";
       water.frustumCulled = true;
-      water.receiveShadow = true;
+      water.receiveShadow = false;
       water.renderOrder = 2;
       group.add(water);
     }
@@ -2077,10 +2107,11 @@ export class A320Scene {
         nearestDistance = distance;
       }
     }
+
     this.buildWorldTileInfrastructure(group, tileX, tileZ, nearestAirport);
-    this.buildWorldTileVegetation(group, tileX, tileZ, nearestDistance);
+    if (segments >= 12) this.buildWorldTileVegetation(group, tileX, tileZ, nearestDistance, segments);
     this.terrainLayer.add(group);
-    this.tileGroups.set(`${tileX}:${tileZ}`, group);
+    this.tileGroups.set(key, group);
     return group;
   }
 
@@ -2103,13 +2134,13 @@ export class A320Scene {
       return new THREE.Vector3(origin.x, elevation, origin.z);
     }
 
-    let distance = 80;
-    for (let sample = 0; sample < 48 && distance <= this.camera.far; sample++) {
+    let distance = 100;
+    for (let sample = 0; sample < 28 && distance <= this.camera.far; sample++) {
       const clearance = clearanceAt(distance);
       if (clearance <= 0 && previousClearance > 0) {
         let low = previousDistance;
         let high = distance;
-        for (let refine = 0; refine < 8; refine++) {
+        for (let refine = 0; refine < 6; refine++) {
           const middle = (low + high) * 0.5;
           if (clearanceAt(middle) > 0) low = middle;
           else high = middle;
@@ -2123,23 +2154,52 @@ export class A320Scene {
       }
       previousDistance = distance;
       previousClearance = clearance;
-      distance = Math.min(this.camera.far + 1, distance * 1.28 + 70);
+      distance = Math.min(this.camera.far + 1, distance * 1.34 + 70);
     }
     return null;
+  }
+
+  private isTerrainTileOccluded(tileX: number, tileZ: number): boolean {
+    // Conservative CPU terrain-horizon test. Cull a tile only when every
+    // corner/centre probe is hidden behind intervening terrain.
+    const x0 = tileX * WORLD_TILE_METERS;
+    const z0 = tileZ * WORLD_TILE_METERS;
+    const probes: Array<[number, number]> = [
+      [0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88], [0.5, 0.5]
+    ];
+    for (const [u, v] of probes) {
+      const targetX = x0 + u * WORLD_TILE_METERS;
+      const targetZ = z0 + v * WORLD_TILE_METERS;
+      const water = worldWaterLevel(targetX, targetZ);
+      const targetGround = water ?? worldTerrainElevation(targetX, targetZ);
+      const targetY = targetGround - this.worldOriginElevationM + 12;
+      let blocked = false;
+      for (const t of [0.38, 0.66]) {
+        const sampleX = lerp(this.camera.position.x, targetX, t);
+        const sampleZ = lerp(this.camera.position.z, targetZ, t);
+        const rayY = lerp(this.camera.position.y, targetY, t);
+        const sampleWater = worldWaterLevel(sampleX, sampleZ);
+        const sampleGround = (sampleWater ?? worldTerrainElevation(sampleX, sampleZ)) - this.worldOriginElevationM;
+        if (sampleGround > rayY + 90) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) return false;
+    }
+    return true;
   }
 
   private streamVisibleTerrain(force = false): void {
     if (!this.origin || this.disposed) return;
     const now = performance.now();
-    if (!force && now - this.lastTerrainStreamMs < 260) return;
+    if (!force && now - this.lastTerrainStreamMs < 360) return;
     this.lastTerrainStreamMs = now;
 
     this.camera.updateMatrixWorld(true);
     this.terrainProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this.terrainFrustum.setFromProjectionMatrix(this.terrainProjection);
 
-    // Intersect a 3x3 screen sample with the actual height field. Flat y=0
-    // intersections drift away from valleys, lakes and airport plateaus.
     const screenSamples: Array<[number, number]> = [
       [-1, -1], [0, -1], [1, -1],
       [-1, 0],  [0, 0],  [1, 0],
@@ -2153,62 +2213,129 @@ export class A320Scene {
       if (hit) groundPoints.push(hit);
     }
 
+    const candidates: TerrainTileCandidate[] = [];
     if (groundPoints.length === 0) {
-      const tx = Math.floor(this.aircraft.position.x / WORLD_TILE_METERS);
-      const tz = Math.floor(this.aircraft.position.z / WORLD_TILE_METERS);
-      const key = `${tx}:${tz}`;
-      if (!this.tileGroups.has(key)) this.createWorldTile(tx, tz);
-      for (const [existingKey, group] of this.tileGroups) {
-        if (existingKey !== key) this.evictWorldTile(existingKey, group);
+      const tileX = Math.floor(this.aircraft.position.x / WORLD_TILE_METERS);
+      const tileZ = Math.floor(this.aircraft.position.z / WORLD_TILE_METERS);
+      candidates.push({
+        tileX, tileZ, key: `${tileX}:${tileZ}`, distance: 0,
+        segments: this.terrainSegmentsForDistance(0)
+      });
+    } else {
+      let minX = Number.POSITIVE_INFINITY, maxX = Number.NEGATIVE_INFINITY;
+      let minZ = Number.POSITIVE_INFINITY, maxZ = Number.NEGATIVE_INFINITY;
+      for (const point of groundPoints) {
+        minX = Math.min(minX, point.x);
+        maxX = Math.max(maxX, point.x);
+        minZ = Math.min(minZ, point.z);
+        maxZ = Math.max(maxZ, point.z);
       }
-      return;
-    }
+      const pad = WORLD_TILE_METERS * 0.14;
+      minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
+      const minTileX = Math.floor(minX / WORLD_TILE_METERS);
+      const maxTileX = Math.floor(maxX / WORLD_TILE_METERS);
+      const minTileZ = Math.floor(minZ / WORLD_TILE_METERS);
+      const maxTileZ = Math.floor(maxZ / WORLD_TILE_METERS);
 
-    let minX = Number.POSITIVE_INFINITY, maxX = Number.NEGATIVE_INFINITY;
-    let minZ = Number.POSITIVE_INFINITY, maxZ = Number.NEGATIVE_INFINITY;
-    for (const point of groundPoints) {
-      minX = Math.min(minX, point.x);
-      maxX = Math.max(maxX, point.x);
-      minZ = Math.min(minZ, point.z);
-      maxZ = Math.max(maxZ, point.z);
-    }
-
-    // A narrow margin is enough to retain tiles touched by the frustum edge.
-    const pad = WORLD_TILE_METERS * 0.22;
-    minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
-    const minTileX = Math.floor(minX / WORLD_TILE_METERS);
-    const maxTileX = Math.floor(maxX / WORLD_TILE_METERS);
-    const minTileZ = Math.floor(minZ / WORLD_TILE_METERS);
-    const maxTileZ = Math.floor(maxZ / WORLD_TILE_METERS);
-
-    const candidates: Array<{ x: number; z: number; key: string; distance: number }> = [];
-    for (let tileX = minTileX; tileX <= maxTileX; tileX++) {
-      for (let tileZ = minTileZ; tileZ <= maxTileZ; tileZ++) {
-        const x0 = tileX * WORLD_TILE_METERS;
-        const z0 = tileZ * WORLD_TILE_METERS;
-        const bounds = new THREE.Box3(
-          new THREE.Vector3(x0, -this.worldOriginElevationM - 25, z0),
-          new THREE.Vector3(x0 + WORLD_TILE_METERS, 2800 - this.worldOriginElevationM, z0 + WORLD_TILE_METERS)
-        );
-        if (!this.terrainFrustum.intersectsBox(bounds)) continue;
-        candidates.push({
-          x: tileX, z: tileZ, key: `${tileX}:${tileZ}`,
-          distance: Math.hypot(
-            x0 + WORLD_TILE_METERS * 0.5 - this.camera.position.x,
-            z0 + WORLD_TILE_METERS * 0.5 - this.camera.position.z
-          )
-        });
+      for (let tileX = minTileX; tileX <= maxTileX; tileX++) {
+        for (let tileZ = minTileZ; tileZ <= maxTileZ; tileZ++) {
+          const x0 = tileX * WORLD_TILE_METERS;
+          const z0 = tileZ * WORLD_TILE_METERS;
+          const centreX = x0 + WORLD_TILE_METERS * 0.5;
+          const centreZ = z0 + WORLD_TILE_METERS * 0.5;
+          const distance = Math.hypot(
+            centreX - this.camera.position.x,
+            centreZ - this.camera.position.z,
+            this.camera.position.y * 0.35
+          );
+          const bounds = new THREE.Box3(
+            new THREE.Vector3(x0, -this.worldOriginElevationM - 25, z0),
+            new THREE.Vector3(x0 + WORLD_TILE_METERS, 2600 - this.worldOriginElevationM, z0 + WORLD_TILE_METERS)
+          );
+          if (!this.terrainFrustum.intersectsBox(bounds)) continue;
+          if (distance > 18000 && this.camera.position.y < 5500 && this.isTerrainTileOccluded(tileX, tileZ)) continue;
+          candidates.push({
+            tileX, tileZ, key: `${tileX}:${tileZ}`,
+            distance, segments: this.terrainSegmentsForDistance(distance)
+          });
+        }
       }
     }
 
     candidates.sort((a, b) => a.distance - b.distance);
-    const desired = new Set<string>();
-    for (const candidate of candidates.slice(0, MAX_VISIBLE_WORLD_TILES)) {
-      desired.add(candidate.key);
-      if (!this.tileGroups.has(candidate.key)) this.createWorldTile(candidate.x, candidate.z);
+    const desiredCandidates = candidates.slice(0, this.visibleTileLimit);
+    this.desiredTerrainTiles.clear();
+    this.desiredTerrainLevels.clear();
+    const inFlight = new Set<string>();
+    for (const candidate of this.terrainJobs.values()) inFlight.add(candidate.key);
+
+    for (const candidate of desiredCandidates) {
+      this.desiredTerrainTiles.add(candidate.key);
+      this.desiredTerrainLevels.set(candidate.key, candidate.segments);
+      const existing = this.tileGroups.get(candidate.key);
+      if (existing && existing.userData["lodSegments"] !== candidate.segments) {
+        this.evictWorldTile(candidate.key, existing);
+      }
+      const completed = this.completedTerrainTiles.some(item =>
+        item.candidate.key === candidate.key && item.candidate.segments === candidate.segments
+      );
+      if (!this.tileGroups.has(candidate.key) && !completed && !inFlight.has(candidate.key)) {
+        this.pendingTerrainTiles.push(candidate);
+      }
     }
+
     for (const [key, group] of [...this.tileGroups]) {
-      if (!desired.has(key)) this.evictWorldTile(key, group);
+      if (!this.desiredTerrainTiles.has(key)) this.evictWorldTile(key, group);
+    }
+    this.pendingTerrainTiles = this.pendingTerrainTiles
+      .filter(candidate => this.desiredTerrainTiles.has(candidate.key) &&
+        this.desiredTerrainLevels.get(candidate.key) === candidate.segments &&
+        !this.tileGroups.has(candidate.key))
+      .sort((a, b) => a.distance - b.distance);
+  }
+
+  private processTerrainWork(now: number): void {
+    // Only attach one finished tile every ~24 ms. Geometry generation itself
+    // runs in a Web Worker, keeping input and animation available during loads.
+    if (this.completedTerrainTiles.length > 0 && now - this.lastTileCommitMs >= 24) {
+      const completed = this.completedTerrainTiles.shift()!;
+      const candidate = completed.candidate;
+      if (this.desiredTerrainTiles.has(candidate.key) &&
+          this.desiredTerrainLevels.get(candidate.key) === candidate.segments &&
+          !this.tileGroups.has(candidate.key)) {
+        this.createWorldTile(candidate, completed.data);
+        this.lastTileCommitMs = now;
+      }
+    }
+
+    if (this.terrainWorkerBusy) return;
+    while (this.pendingTerrainTiles.length > 0) {
+      const candidate = this.pendingTerrainTiles.shift()!;
+      if (!this.desiredTerrainTiles.has(candidate.key) ||
+          this.desiredTerrainLevels.get(candidate.key) !== candidate.segments ||
+          this.tileGroups.has(candidate.key)) continue;
+
+      if (this.terrainWorker && !this.terrainWorkerFailed) {
+        const jobId = this.nextTerrainJobId++;
+        this.terrainJobs.set(jobId, candidate);
+        this.terrainWorkerBusy = true;
+        this.terrainWorker.postMessage({
+          jobId,
+          tileEast: candidate.tileX * WORLD_TILE_METERS,
+          tileSouth: candidate.tileZ * WORLD_TILE_METERS,
+          tileMeters: WORLD_TILE_METERS,
+          segments: candidate.segments
+        });
+      } else {
+        const data = generateTerrainChunkData(
+          candidate.tileX * WORLD_TILE_METERS,
+          candidate.tileZ * WORLD_TILE_METERS,
+          WORLD_TILE_METERS,
+          candidate.segments
+        );
+        this.completedTerrainTiles.push({ candidate, data });
+      }
+      break;
     }
   }
 
@@ -2221,11 +2348,6 @@ export class A320Scene {
         if (index >= 0) this.nightMaterials.splice(index, 1);
       }
     }
-    group.traverse(object => {
-      const mesh = object as THREE.Mesh;
-      const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
-      for (const material of materials) this.oceanMaterials.delete(material as THREE.MeshPhysicalMaterial);
-    });
     for (let i = this.trafficRecords.length - 1; i >= 0; i--) {
       if (this.trafficRecords[i].group === group) this.trafficRecords.splice(i, 1);
     }
