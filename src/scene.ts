@@ -35,7 +35,7 @@ function worldPositionForAirport(airport: Airport): { x: number; z: number } {
 }
 
 function worldWaterLevel(x: number, z: number): number | null {
-  const westCoast = -132000 + Math.sin(z * 0.000022) * 13500 + Math.sin(z * 0.000071) * 3100;
+  const westCoast = -178000 + Math.sin(z * 0.000022) * 8500 + Math.sin(z * 0.000071) * 2200;
   const eastCoast = 178000 + Math.sin(z * 0.000017 + 1.3) * 11000;
   if (x < westCoast || x > eastCoast) return 0;
 
@@ -65,7 +65,7 @@ function worldTerrainElevation(x: number, z: number): number {
     (ridgedMultifractal(x * 0.00011 + 9.1, z * 0.000085 - 2.4) - 0.28) * 350;
   let elevation = 850 + broad + ridges + secondary + spine;
 
-  const westCoast = -132000 + Math.sin(z * 0.000022) * 13500 + Math.sin(z * 0.000071) * 3100;
+  const westCoast = -178000 + Math.sin(z * 0.000022) * 8500 + Math.sin(z * 0.000071) * 2200;
   const eastCoast = 178000 + Math.sin(z * 0.000017 + 1.3) * 11000;
   if (x < westCoast + 11000) {
     const blend = THREE.MathUtils.smoothstep(x, westCoast - 7500, westCoast + 11000);
@@ -150,8 +150,7 @@ function ridgedMultifractal(x: number, z: number): number {
 function makeWorldWaterGeometry(
   terrain: THREE.BufferGeometry,
   tileEast: number,
-  tileSouth: number,
-  worldOriginElevationM: number
+  tileSouth: number
 ): THREE.BufferGeometry | null {
   const terrainPositions = terrain.getAttribute("position") as THREE.BufferAttribute;
   const terrainIndex = terrain.getIndex();
@@ -170,7 +169,7 @@ function makeWorldWaterGeometry(
       waterLevels[i] = level;
     }
     positions[i * 3] = terrainPositions.getX(i);
-    positions[i * 3 + 1] = level === null ? 0 : level - worldOriginElevationM;
+    positions[i * 3 + 1] = level ?? 0;
     positions[i * 3 + 2] = terrainPositions.getZ(i);
     uvs[i * 2] = uv.getX(i);
     uvs[i * 2 + 1] = uv.getY(i);
@@ -2117,9 +2116,7 @@ export class A320Scene {
     terrain.castShadow = false;
     group.add(terrain);
 
-    const waterGeometry = makeWorldWaterGeometry(
-      geometry, tileOriginX, tileOriginZ, this.worldOriginElevationM
-    );
+    const waterGeometry = makeWorldWaterGeometry(geometry, tileOriginX, tileOriginZ);
     if (waterGeometry) {
       const waterMaterial = makeOceanMaterial();
       this.oceanMaterials.add(waterMaterial);
