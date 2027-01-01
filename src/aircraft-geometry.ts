@@ -158,6 +158,69 @@ export function createFuselageGeometry(
   return finishGeometry(positions, indices);
 }
 
+/**
+ * Curved glazed panel matching a fuselage loft cutout. The patch is offset a
+ * few millimetres beyond the skin to avoid z-fighting while preserving the
+ * exact cross-section curvature of the underlying body.
+ */
+export function createFuselagePatchGeometry(
+  stations: readonly FuselageStation[],
+  cutout: FuselageCutout,
+  circumferentialSegments = 40,
+  longitudinalSegments = 8,
+  surfaceScale = 1.004
+): THREE.BufferGeometry {
+  if (stations.length < 2 || cutout.zMin >= cutout.zMax ||
+      cutout.angleMin >= cutout.angleMax ||
+      circumferentialSegments < 8 || longitudinalSegments < 1 ||
+      surfaceScale < 1) {
+    throw new RangeError("Invalid fuselage patch topology.");
+  }
+
+  const stationAt = (z: number): FuselageStation => {
+    for (let i = 0; i < stations.length - 1; i++) {
+      const a = stations[i], b = stations[i + 1];
+      if (z >= a.z && z <= b.z) {
+        const t = (z - a.z) / Math.max(1e-8, b.z - a.z);
+        return {
+          z,
+          radiusX: THREE.MathUtils.lerp(a.radiusX, b.radiusX, t),
+          radiusY: THREE.MathUtils.lerp(a.radiusY, b.radiusY, t),
+          centreY: THREE.MathUtils.lerp(a.centreY ?? 0, b.centreY ?? 0, t)
+        };
+      }
+    }
+    throw new RangeError("Fuselage patch lies outside the supplied loft stations.");
+  };
+
+  const rows = longitudinalSegments + 1;
+  const columns = circumferentialSegments + 1;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let row = 0; row < rows; row++) {
+    const z = THREE.MathUtils.lerp(cutout.zMin, cutout.zMax, row / longitudinalSegments);
+    const section = stationAt(z);
+    for (let column = 0; column < columns; column++) {
+      const angle = THREE.MathUtils.lerp(cutout.angleMin, cutout.angleMax, column / circumferentialSegments);
+      positions.push(
+        Math.cos(angle) * section.radiusX * surfaceScale,
+        (section.centreY ?? 0) + Math.sin(angle) * section.radiusY * surfaceScale,
+        z
+      );
+    }
+  }
+  for (let row = 0; row < longitudinalSegments; row++) {
+    for (let column = 0; column < circumferentialSegments; column++) {
+      const a = row * columns + column;
+      const b = a + 1;
+      const c = a + columns;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  return finishGeometry(positions, indices);
+}
+
 function airfoilThickness(x: number, chord: number, thicknessRatio: number): number {
   const u = THREE.MathUtils.clamp(x, 0, 1);
   const profile = 5 * thicknessRatio * (
