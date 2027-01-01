@@ -207,7 +207,7 @@ function makeRoadRibbonGeometry(
       for (const side of [-1, 1]) {
         const x = point.x + perpendicular.x * line.width * 0.5 * side;
         const z = point.y + perpendicular.y * line.width * 0.5 * side;
-        positions.push(x - originX, worldTerrainElevation(x, z) - verticalOffset + 0.35, z - originZ);
+        positions.push(x - originX, worldTerrainElevation(x, z) - verticalOffset + 0.85, z - originZ);
       }
       if (i > 0) {
         const a = base + (i - 1) * 2;
@@ -1597,7 +1597,7 @@ export class A320Scene {
     const tileNightMaterials = group.userData["nightMaterials"] as THREE.MeshStandardMaterial[];
     if (cityDistance > 28500) return;
     const random = this.makeTileRandom(tileX, tileZ, hub.ident.charCodeAt(0) * 13);
-    const spacing = cityDistance < 9000 ? 560 : cityDistance < 17500 ? 840 : 1220;
+    const spacing = cityDistance < 7000 ? 1040 : cityDistance < 16000 ? 1580 : 2250;
     const roadLines: Array<{ points: THREE.Vector2[]; width: number }> = [];
     const tileMinX = tileOriginX, tileMaxX = tileOriginX + WORLD_TILE_METERS;
     const tileMinZ = tileOriginZ, tileMaxZ = tileOriginZ + WORLD_TILE_METERS;
@@ -1624,10 +1624,10 @@ export class A320Scene {
       const points: THREE.Vector2[] = [];
       for (let step = 0; step <= 18; step++) {
         const z = tileMinZ + (step / 18) * WORLD_TILE_METERS;
-        const gentleCurve = Math.sin((z - hubPosition.z) * 0.00055 + roadIndex * 0.7) * 7.5;
+        const gentleCurve = Math.sin((z - hubPosition.z) * 0.00038 + roadIndex * 0.7) * 24;
         points.push(new THREE.Vector2(roadX + gentleCurve, z));
       }
-      addRoadSegments(points, roadIndex % 4 === 0 ? 19 : 8.5);
+      addRoadSegments(points, roadIndex % 4 === 0 ? 14 : 6.8);
     }
     const firstZ = Math.ceil((tileMinZ - hubPosition.z) / spacing);
     const lastZ = Math.floor((tileMaxZ - hubPosition.z) / spacing);
@@ -1636,7 +1636,7 @@ export class A320Scene {
       const points: THREE.Vector2[] = [];
       for (let step = 0; step <= 18; step++) {
         const x = tileMinX + (step / 18) * WORLD_TILE_METERS;
-        const gentleCurve = Math.sin((x - hubPosition.x) * 0.00051 + roadIndex * 0.8) * 6.5;
+        const gentleCurve = Math.sin((x - hubPosition.x) * 0.00034 + roadIndex * 0.8) * 21;
         points.push(new THREE.Vector2(x, roadZ + gentleCurve));
       }
       addRoadSegments(points, roadIndex % 4 === 0 ? 19 : 8.5);
@@ -1655,7 +1655,7 @@ export class A320Scene {
     }
 
     const density = THREE.MathUtils.clamp(1.08 - cityDistance / 31000, 0.16, 1);
-    const buildingCount = Math.max(0, Math.round((this.highQuality ? 104 : 62) * density));
+    const buildingCount = Math.max(0, Math.round((this.highQuality ? 172 : 112) * density));
     if (buildingCount > 0) {
       const size = 96;
       const windowCanvas = document.createElement("canvas");
