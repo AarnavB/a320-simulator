@@ -520,7 +520,7 @@ export class A320Simulation {
     const rHat = rates.r * this.config.wingSpanM / (2 * safeSpeed);
 
     const rollMomentCoefficient = -0.13 * beta - 0.52 * pHat + 0.085 * c.roll;
-    const rotationBlend = smoothstep(airspeed, 58, 74);
+    const rotationBlend = smoothstep(airspeed, 72, 74);
     const pitchControlAuthority = s.onGround ? rotationBlend : 1;
     const pitchMomentCoefficient =
       -0.85 * (alpha - alphaZeroLiftRad) -
