@@ -266,16 +266,26 @@ export class A320Scene {
     const metal = new THREE.MeshStandardMaterial({ color: 0x8e9aa2, metalness: 0.82, roughness: 0.23 });
     const white = new THREE.MeshStandardMaterial({ color: 0xf2f4f5, roughness: 0.36, metalness: 0.16 });
 
-    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 27, 32, 1, false), skin);
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 27, 48, 1, false), skin);
     fuselage.rotation.x = Math.PI / 2;
     fuselage.position.z = 0.5;
     fuselage.castShadow = true;
     fuselage.receiveShadow = true;
     this.aircraft.add(fuselage);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(2.03, 8.4, 32, 1), skin);
+
+    // Rounded multi-station radome instead of the previous sharp cone. LatheGeometry
+    // produces a smooth ogive with a blunt nose tip and a flush fuselage shoulder.
+    const noseProfile = [
+      new THREE.Vector2(1.95, 0), new THREE.Vector2(1.92, 0.8),
+      new THREE.Vector2(1.78, 1.8), new THREE.Vector2(1.48, 3.0),
+      new THREE.Vector2(1.05, 4.2), new THREE.Vector2(0.58, 5.25),
+      new THREE.Vector2(0.2, 6.05), new THREE.Vector2(0.025, 6.55)
+    ];
+    const nose = new THREE.Mesh(new THREE.LatheGeometry(noseProfile, 48), skin);
     nose.rotation.x = -Math.PI / 2;
-    nose.position.z = -17.2;
+    nose.position.z = -13.0;
     nose.castShadow = true;
+    nose.receiveShadow = true;
     this.aircraft.add(nose);
     const tailCone = new THREE.Mesh(new THREE.ConeGeometry(2.0, 5.6, 32, 1), skin);
     tailCone.rotation.x = Math.PI / 2;
@@ -360,47 +370,91 @@ export class A320Scene {
       this.engineGlow.push(glow);
     }
 
+    // Gear geometry is built around the same 2.9 m aircraft-origin runway height
+    // used by the flight model. Main bogies have paired wheels; the nose gear is
+    // shorter and includes a steerable fork.
     for (const side of [-1, 1]) {
       const mainGear = new THREE.Group();
-      mainGear.position.set(side * 5.5, -2.2, 4.6);
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 3.8, 12), metal);
-      strut.position.y = -1.5;
+      mainGear.position.set(side * 5.5, -0.45, 4.6);
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.8, 12), metal);
+      strut.position.y = -0.9;
       mainGear.add(strut);
       for (let i = 0; i < 2; i++) {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.34, 24), rubber);
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.34, 28), rubber);
         wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(side * 0.34, -3.25, (i - 0.5) * 1.1);
+        wheel.position.set(side * 0.34, -1.95, (i - 0.5) * 1.1);
         mainGear.add(wheel);
       }
       this.aircraft.add(mainGear);
     }
     const noseGear = new THREE.Group();
-    noseGear.position.set(0, -1.5, -12.2);
-    const noseStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 2.3, 12), metal);
-    noseStrut.position.y = -1.1;
+    noseGear.position.set(0, -0.35, -12.2);
+    const noseStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 1.5, 12), metal);
+    noseStrut.position.y = -0.9;
     noseGear.add(noseStrut);
-    const noseWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 24), rubber);
+    const noseWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 28), rubber);
     noseWheel.rotation.z = Math.PI / 2;
-    noseWheel.position.y = -2.0;
+    noseWheel.position.y = -2.1;
     noseGear.add(noseWheel);
     this.aircraft.add(noseGear);
 
-    // Flight-deck windshield frames and glazing.
+    // Flight-deck windshield panes with narrow structural mullions. The previous
+    // full-size opaque frame boxes sat in front of the glass and blocked the view.
     for (const side of [-1, 1]) {
-      const window = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.15, 0.12), glass);
+      const window = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.15, 0.055), glass);
       window.position.set(side * 0.88, 1.25, -12.3);
       window.rotation.x = -0.16;
       window.rotation.y = side * 0.12;
       this.aircraft.add(window);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.28, 0.15), dark);
-      frame.position.copy(window.position);
-      frame.position.z += 0.045;
-      frame.rotation.copy(window.rotation);
-      this.aircraft.add(frame);
     }
-    const cockpitRoof = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 3.0), white);
-    cockpitRoof.position.set(0, 2.15, -11.1);
+    const windscreenFrame = new THREE.Group();
+    const mullionMaterial = new THREE.MeshStandardMaterial({ color: 0x26343c, metalness: 0.42, roughness: 0.32 });
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.3, 0.12), mullionMaterial);
+    post.position.set(0, 1.25, -12.22);
+    windscreenFrame.add(post);
+    for (const side of [-1, 1]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.3, 0.12), mullionMaterial);
+      pillar.position.set(side * 1.72, 1.25, -12.22);
+      windscreenFrame.add(pillar);
+    }
+    const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.12, 0.13), mullionMaterial);
+    lowerRail.position.set(0, 0.62, -12.22);
+    windscreenFrame.add(lowerRail);
+    const upperRail = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.1, 0.13), mullionMaterial);
+    upperRail.position.set(0, 1.91, -12.22);
+    windscreenFrame.add(upperRail);
+    this.aircraft.add(windscreenFrame);
+    const cockpitRoof = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 2.1), white);
+    cockpitRoof.position.set(0, 2.15, -10.8);
     this.aircraft.add(cockpitRoof);
+
+    // Airline-style fictional livery: sweeping navy/cyan fuselage stripes and
+    // readable registration panels. All marks are procedural, with no brand assets.
+    const navy = new THREE.MeshStandardMaterial({ color: 0x07345b, metalness: 0.32, roughness: 0.38 });
+    const cyan = new THREE.MeshStandardMaterial({ color: 0x00a6c8, metalness: 0.24, roughness: 0.34 });
+    for (const side of [-1, 1]) {
+      const sign = side;
+      const stripePath = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sign * 1.78, 0.98, -10.5),
+        new THREE.Vector3(sign * 1.96, 0.62, -5),
+        new THREE.Vector3(sign * 2.02, 0.35, 2),
+        new THREE.Vector3(sign * 1.93, 0.68, 10.5),
+        new THREE.Vector3(sign * 1.58, 1.22, 14.0)
+      ]);
+      const accentPath = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sign * 1.83, 0.82, -9.5),
+        new THREE.Vector3(sign * 2.00, 0.48, -2),
+        new THREE.Vector3(sign * 2.03, 0.42, 7),
+        new THREE.Vector3(sign * 1.72, 1.08, 13.5)
+      ]);
+      const stripe = new THREE.Mesh(new THREE.TubeGeometry(stripePath, 48, 0.095, 8, false), navy);
+      const accent = new THREE.Mesh(new THREE.TubeGeometry(accentPath, 48, 0.045, 8, false), cyan);
+      this.aircraft.add(stripe, accent);
+      const registration = this.makeTextPlate("AERO 320", 3.5, 0.72, 0x07345b, 0xf2f7fa);
+      registration.position.set(sign * 2.0, 0.0, 7.0);
+      registration.rotation.y = sign * Math.PI / 2;
+      this.aircraft.add(registration);
+    }
 
     this.buildCockpit(dark, blue, metal);
     const beacon = new THREE.PointLight(0xff382b, 2.0, 9);
@@ -1115,16 +1169,15 @@ export class A320Scene {
     const cosHeading = Math.cos(heading);
 
     if (this.cameraMode === "cockpit") {
-      this.camera.position.set(
-        state.east - 0.7 * cosHeading - 4.5 * sinHeading,
-        planeY + 3.05,
-        -state.north + 0.7 * sinHeading - 4.5 * cosHeading
-      );
-      this.camera.lookAt(
-        state.east - 17 * sinHeading,
-        planeY + 2.65,
-        -state.north - 17 * cosHeading
-      );
+      // Place the eye point inside the flight deck, just aft of the windscreen,
+      // and derive both eye position and forward/up vectors from the aircraft pose.
+      // This avoids the old world-axis offsets that put the camera outside the cabin.
+      const eye = this.aircraft.localToWorld(new THREE.Vector3(0, 1.52, -9.55));
+      const look = this.aircraft.localToWorld(new THREE.Vector3(0, 1.48, -42));
+      const up = this.aircraft.localToWorld(new THREE.Vector3(0, 2.52, -9.55)).sub(eye).normalize();
+      this.camera.position.copy(eye);
+      this.camera.up.copy(up);
+      this.camera.lookAt(look);
     } else if (this.cameraMode === "tower") {
       this.camera.position.set(
         state.east - sinHeading * 95,
