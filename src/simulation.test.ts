@@ -86,7 +86,7 @@ describe("A320Simulation fixed-step integration", () => {
     let peakGLoad = sim.state.gLoad;
     let peakPitchDeg = sim.state.pitchDeg;
     let peakIasKt = sim.state.indicatedAirspeedKt;
-    for (let frame = 0; frame < 45 * 60; frame++) {
+    for (let frame = 0; frame < 60 * 60; frame++) {
       sim.step(1 / 60);
       reachedAirborne ||= !sim.state.onGround;
       peakAltitudeM = Math.max(peakAltitudeM, sim.state.altitudeM);
