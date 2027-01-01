@@ -67,6 +67,8 @@ export interface FlightState {
   wheelSlipRatio: number;
   /** Maximum absolute tyre slip angle across contacting wheels, degrees. */
   wheelSlipAngleDeg: number;
+  /** Mean signed wheel angular velocity, radians per second. */
+  wheelRotationRateRadS: number;
 }
 
 export interface SimConfig {
@@ -264,7 +266,8 @@ export class A320Simulation {
     bodyPitchRateDegS: 0,
     bodyYawRateDegS: 0,
     wheelSlipRatio: 0,
-    wheelSlipAngleDeg: 0
+    wheelSlipAngleDeg: 0,
+    wheelRotationRateRadS: 0
   };
 
   readonly config: SimConfig;
@@ -349,7 +352,8 @@ export class A320Simulation {
       bodyPitchRateDegS: 0,
       bodyYawRateDegS: 0,
       wheelSlipRatio: 0,
-      wheelSlipAngleDeg: 0
+      wheelSlipAngleDeg: 0,
+      wheelRotationRateRadS: 0
     });
 
     Object.assign(this.controls, {
@@ -568,6 +572,8 @@ export class A320Simulation {
     }
     s.wheelSlipRatio = maxWheelSlipRatio;
     s.wheelSlipAngleDeg = maxWheelSlipAngleDeg;
+    s.wheelRotationRateRadS =
+      this.wheelAngularSpeeds.reduce((sum, omega) => sum + omega, 0) / this.wheelAngularSpeeds.length;
 
     const sinPhi = Math.sin(phi), cosPhi = Math.cos(phi);
     const sinTheta = Math.sin(theta), cosTheta = Math.cos(theta);
