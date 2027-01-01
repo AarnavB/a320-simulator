@@ -56,7 +56,7 @@ const runwayData: Array<[string, string, string, number, number, number]> = [
   ["NOVA", "06", "24", 62, 242, 9400]
 ];
 
-const WORLD_RUNWAYS: Runway[] = runwayData.map(([airportIdent, leIdent, heIdent, leHeading, heHeading, lengthFt]) => ({
+export const WORLD_RUNWAYS: Runway[] = runwayData.map(([airportIdent, leIdent, heIdent, leHeading, heHeading, lengthFt]) => ({
   airportIdent, leIdent, heIdent, leHeading, heHeading, lengthFt, surface: "Asphalt"
 }));
 
