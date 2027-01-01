@@ -7,7 +7,7 @@ export interface FuselageStation {
   centreY?: number;
 }
 
-export interface LiftingSurfaceStation {
+export interface FuselageCutout {\n  zMin: number;\n  zMax: number;\n  angleMin: number;\n  angleMax: number;\n}\n\nexport interface LiftingSurfaceStation {
   span: number;
   chord: number;
   leadingZ: number;
@@ -32,7 +32,11 @@ export const A320_FUSELAGE_STATIONS: FuselageStation[] = [
   { z: -18.25, radiusX: 0.48, radiusY: 0.47, centreY: 0.02 },
   { z: -17.30, radiusX: 1.08, radiusY: 1.02, centreY: 0.02 },
   { z: -15.85, radiusX: 1.58, radiusY: 1.48, centreY: 0.02 },
+  { z: -15.45, radiusX: 1.66, radiusY: 1.56, centreY: 0.02 },
+  { z: -15.20, radiusX: 1.71, radiusY: 1.61, centreY: 0.02 },
+  { z: -14.95, radiusX: 1.76, radiusY: 1.66, centreY: 0.02 },
   { z: -13.80, radiusX: 1.88, radiusY: 1.82 },
+
   { z: -10.0, radiusX: 1.975, radiusY: 1.94 },
   { z: -5.0, radiusX: 1.975, radiusY: 1.975 },
   { z: 5.0, radiusX: 1.975, radiusY: 1.975 },
@@ -96,7 +100,8 @@ function finishGeometry(positions: number[], indices: number[]): THREE.BufferGeo
 /** Watertight, smooth elliptical loft from nose tip to tail cone. */
 export function createFuselageGeometry(
   stations: readonly FuselageStation[] = A320_FUSELAGE_STATIONS,
-  radialSegments = 48
+  radialSegments = 48,
+  cutout?: FuselageCutout
 ): THREE.BufferGeometry {
   if (stations.length < 3 || radialSegments < 12) throw new RangeError("Fuselage loft needs at least three stations and twelve radial segments.");
   const positions: number[] = [];
@@ -113,8 +118,14 @@ export function createFuselageGeometry(
     }
   }
   for (let ring = 0; ring < rings - 1; ring++) {
+    const faceCentreZ = (stations[ring].z + stations[ring + 1].z) * 0.5;
     for (let radial = 0; radial < radialSegments; radial++) {
       const next = (radial + 1) % radialSegments;
+      const angle = (radial + 0.5) / radialSegments * Math.PI * 2;
+      const inCutout = cutout !== undefined &&
+        faceCentreZ >= cutout.zMin && faceCentreZ <= cutout.zMax &&
+        angle >= cutout.angleMin && angle <= cutout.angleMax;
+      if (inCutout) continue;
       const a = ring * radialSegments + radial;
       const b = ring * radialSegments + next;
       const c = (ring + 1) * radialSegments + radial;
