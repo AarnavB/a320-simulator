@@ -710,7 +710,7 @@ export class A320Scene {
     // Main body is a single multi-station loft at the 37.57 m A320neo length.
     const fuselage = new THREE.Mesh(
       createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, {
-        zMin: -15.45, zMax: -14.95, angleMin: 0.38, angleMax: 2.76
+        zMin: -15.45, zMax: -14.95, angleMin: 0.20, angleMax: 2.94
       }),
       skin
     );
@@ -771,6 +771,7 @@ export class A320Scene {
         mesh.castShadow = true;
         panel.add(mesh);
         this.aircraft.add(panel);
+        this.collisionMeshes.push(mesh);
         this.movingSurfaces.push({ group: panel, kind: "slat", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
@@ -798,6 +799,7 @@ export class A320Scene {
         mesh.receiveShadow = true;
         panel.add(mesh);
         this.aircraft.add(panel);
+        this.collisionMeshes.push(mesh);
         this.movingSurfaces.push({ group: panel, kind: "flap", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
@@ -820,6 +822,7 @@ export class A320Scene {
         mesh.castShadow = true;
         panel.add(mesh);
         this.aircraft.add(panel);
+        this.collisionMeshes.push(mesh);
         this.movingSurfaces.push({ group: panel, kind: "aileron", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
@@ -844,6 +847,7 @@ export class A320Scene {
         mesh.castShadow = true;
         panel.add(mesh);
         this.aircraft.add(panel);
+        this.collisionMeshes.push(mesh);
         this.movingSurfaces.push({ group: panel, kind: "spoiler", side, baseZ: panel.position.z, baseY: panel.position.y });
       });
 
@@ -877,6 +881,7 @@ export class A320Scene {
       elevatorMesh.castShadow = true;
       elevator.add(elevatorMesh);
       this.aircraft.add(elevator);
+      this.collisionMeshes.push(elevatorMesh);
       this.movingSurfaces.push({ group: elevator, kind: "elevator", side, baseZ: elevator.position.z, baseY: elevator.position.y });
 
       // Main engine pods use their own elliptical lofts and a detailed fan face.
@@ -973,7 +978,7 @@ export class A320Scene {
       for (let wheelIndex = 0; wheelIndex < 2; wheelIndex++) {
         const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.32, 36, 1, false), rubber);
         wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(side * 0.34, -1.92, wheelIndex === 0 ? -0.55 : 0.55);
+        wheel.position.set(0, -1.92, wheelIndex === 0 ? -0.55 : 0.55);
         wheel.castShadow = true;
         wheel.receiveShadow = true;
         gear.add(wheel);
@@ -987,12 +992,17 @@ export class A320Scene {
       bogie.position.set(0, -1.52, 0);
       gear.add(bogie);
       this.aircraft.add(gear);
+      gear.traverse(object => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) this.collisionMeshes.push(mesh);
+      });
       this.mainGearAssemblies.push({ group: gear, side });
 
       const door = new THREE.Group();
       door.name = `${side < 0 ? "Left" : "Right"} main gear bay door`;
-      door.position.set(side * 5.15, -1.91, 4.62);
+      door.position.set(side * 5.15, -1.91, 3.73);
       const panel = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 1.78), white);
+      panel.position.z = 0.89;
       panel.castShadow = true;
       door.add(panel);
       this.aircraft.add(door);
@@ -1019,12 +1029,17 @@ export class A320Scene {
     noseHub.position.copy(noseWheel.position);
     noseGear.add(noseHub);
     this.aircraft.add(noseGear);
+    noseGear.traverse(object => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh) this.collisionMeshes.push(mesh);
+    });
     this.noseGearAssembly = noseGear;
 
     // Nose-gear bay doors hinge open for extension and close flush for flight.
     const noseDoor = new THREE.Group();
-    noseDoor.position.set(0, -1.94, -12.1);
+    noseDoor.position.set(0, -1.94, -12.875);
     const noseDoorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.055, 1.55), white);
+    noseDoorPanel.position.z = 0.775;
     noseDoorPanel.castShadow = true;
     noseDoor.add(noseDoorPanel);
     this.aircraft.add(noseDoor);
@@ -1065,8 +1080,8 @@ export class A320Scene {
     // Flight-deck windshield glazing and mullions are integrated into the nose.
     for (let pane = 0; pane < 4; pane++) {
       const x = -1.18 + pane * 0.79;
-      const windscreen = new THREE.Mesh(new THREE.PlaneGeometry(0.73, 0.88), glass);
-      windscreen.position.set(x, 0.62, -15.28 - Math.abs(x) * 0.07);
+      const windscreen = new THREE.Mesh(new THREE.PlaneGeometry(0.73, 0.96), glass);
+      windscreen.position.set(x, 0.78, -15.28 - Math.abs(x) * 0.07);
       windscreen.rotation.y = x * -0.055;
       this.aircraft.add(windscreen);
     }
@@ -1074,14 +1089,14 @@ export class A320Scene {
     const mullion = new THREE.MeshStandardMaterial({ color: 0x1c2c35, metalness: 0.42, roughness: 0.34 });
     for (const x of [-1.56, -0.79, 0, 0.79, 1.56]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.96, 0.10), mullion);
-      post.position.set(x, 0.62, -15.18 - Math.abs(x) * 0.07);
+      post.position.set(x, 0.78, -15.18 - Math.abs(x) * 0.07);
       windscreenFrame.add(post);
     }
     const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(3.18, 0.10, 0.10), mullion);
-    lowerRail.position.set(0, 0.12, -15.22);
+    lowerRail.position.set(0, 0.27, -15.22);
     windscreenFrame.add(lowerRail);
     const upperRail = new THREE.Mesh(new THREE.BoxGeometry(3.18, 0.09, 0.10), mullion);
-    upperRail.position.set(0, 1.10, -15.22);
+    upperRail.position.set(0, 1.29, -15.22);
     windscreenFrame.add(upperRail);
     this.aircraft.add(windscreenFrame);
 
@@ -1238,7 +1253,7 @@ export class A320Scene {
     for (const side of [-1, 1]) {
       const seat = new THREE.Group();
       seat.name = side < 0 ? "Captain seat" : "First officer seat";
-      seat.position.set(side * 1.16, 0, -4.2);
+      seat.position.set(side * 1.16, 0, -5.9);
       const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.92, 12), metal);
       pedestal.position.y = -1.00;
       seat.add(pedestal);
@@ -3131,7 +3146,8 @@ export class A320Scene {
     const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
     for (const fan of this.engineFans) fan.rotation.z += step * (18 + n1 * 155);
 
-    const beaconIntensity = controls.beaconOn ? 1.7 : 0.025;
+    const beaconBlink = controls.beaconOn && Math.sin(state.flightTime * Math.PI * 3.6) > -0.25;
+    const beaconIntensity = beaconBlink ? 1.7 : 0.025;
     for (const beacon of this.antiCollisionBeacons) {
       (beacon.material as THREE.MeshStandardMaterial).emissiveIntensity = beaconIntensity;
     }
