@@ -393,6 +393,13 @@ export class A320Scene {
   private readonly noseGearDoors: THREE.Group[] = [];
   private readonly antiCollisionBeacons: THREE.Mesh[] = [];
   private readonly landingLights: THREE.SpotLight[] = [];
+  private readonly cockpitSticks: THREE.Mesh[] = [];
+  private readonly cockpitRudderPedals: THREE.Mesh[] = [];
+  private readonly cockpitThrottleLevers: THREE.Mesh[] = [];
+  private cockpitFlapLever?: THREE.Mesh;
+  private cockpitSpeedBrakeLever?: THREE.Mesh;
+  private cockpitGearLever?: THREE.Mesh;
+  private cockpitParkingBrakeLever?: THREE.Mesh;
   private readonly collisionMeshes: THREE.Mesh[] = [];
   private readonly smoke: THREE.Points;
   private smokePositions: Float32Array;
@@ -955,7 +962,7 @@ export class A320Scene {
     this.collisionMeshes.push(fin);
     const rudder = new THREE.Group();
     rudder.name = "Functional rudder";
-    rudder.position.set(0, 2.55, 14.78);
+    rudder.position.set(0, 2.55, 15.65);
     const rudderPanel = new THREE.Mesh(createVerticalControlPanelGeometry(6.35, 1.25, 0.09, 0.95), controlSkin);
     rudderPanel.castShadow = true;
     rudder.add(rudderPanel);
@@ -1282,6 +1289,7 @@ export class A320Scene {
       stick.position.set(side * 1.48, -0.60, -7.0);
       stick.rotation.z = -side * 0.09;
       cockpit.add(stick);
+      this.cockpitSticks.push(stick);
       const stickGrip = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.15, 0.13), blue);
       stickGrip.position.set(side * 1.48, -0.30, -7.0);
       cockpit.add(stickGrip);
@@ -1293,6 +1301,7 @@ export class A320Scene {
       pedal.position.set(side * 0.73, -0.96, -9.72);
       pedal.rotation.x = -0.32;
       cockpit.add(pedal);
+      this.cockpitRudderPedals.push(pedal);
     }
 
     // Centre pedestal: two thrust levers, speed-brake/flap levers,
@@ -1309,6 +1318,7 @@ export class A320Scene {
       thrustLever.position.set(side * 0.28, -0.42, -5.70);
       thrustLever.rotation.x = -0.30;
       cockpit.add(thrustLever);
+      this.cockpitThrottleLevers.push(thrustLever);
       this.registerClickable(thrustLever, "thrust");
       const mcdu = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 0.86), dark);
       mcdu.position.set(side * 0.34, -0.57, -6.68);
@@ -1344,18 +1354,22 @@ export class A320Scene {
     const flapHandle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.12), switchGreen);
     flapHandle.position.set(0.60, -0.48, -5.0);
     cockpit.add(flapHandle);
+    this.cockpitFlapLever = flapHandle;
     this.registerClickable(flapHandle, "flaps");
     const speedBrake = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.14), metal);
     speedBrake.position.set(-0.62, -0.48, -5.0);
     cockpit.add(speedBrake);
+    this.cockpitSpeedBrakeLever = speedBrake;
     this.registerClickable(speedBrake, "spoilers");
     const gearHandle = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.40, 0.12), metal);
     gearHandle.position.set(1.46, -0.52, -5.8);
     cockpit.add(gearHandle);
+    this.cockpitGearLever = gearHandle;
     this.registerClickable(gearHandle, "gear");
     const parkingBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.36, 12), metal);
     parkingBrake.position.set(-1.42, -0.50, -5.8);
     cockpit.add(parkingBrake);
+    this.cockpitParkingBrakeLever = parkingBrake;
     this.registerClickable(parkingBrake, "parking-brake");
 
     // Side-system panels and overhead panel with distinct switches and labels.
@@ -3152,6 +3166,37 @@ export class A320Scene {
       (beacon.material as THREE.MeshStandardMaterial).emissiveIntensity = beaconIntensity;
     }
     for (const light of this.landingLights) light.intensity = controls.landingLightsOn ? 4.2 : 0;
+
+    for (const stick of this.cockpitSticks) {
+      stick.rotation.x = THREE.MathUtils.lerp(stick.rotation.x, controls.pitch * 0.18, blend);
+      stick.rotation.z = THREE.MathUtils.lerp(stick.rotation.z, -controls.roll * 0.20, blend);
+    }
+    for (const pedal of this.cockpitRudderPedals) {
+      pedal.rotation.x = THREE.MathUtils.lerp(pedal.rotation.x, -0.32 + controls.yaw * 0.19, blend);
+    }
+    for (const lever of this.cockpitThrottleLevers) {
+      lever.rotation.x = THREE.MathUtils.lerp(lever.rotation.x, -0.30 - controls.thrust * 0.58, blend);
+    }
+    if (this.cockpitFlapLever) {
+      this.cockpitFlapLever.rotation.x = THREE.MathUtils.lerp(
+        this.cockpitFlapLever.rotation.x, -0.24 - controls.flaps * 0.12, blend
+      );
+    }
+    if (this.cockpitSpeedBrakeLever) {
+      this.cockpitSpeedBrakeLever.rotation.x = THREE.MathUtils.lerp(
+        this.cockpitSpeedBrakeLever.rotation.x, -0.22 - controls.spoilers * 0.62, blend
+      );
+    }
+    if (this.cockpitGearLever) {
+      this.cockpitGearLever.rotation.x = THREE.MathUtils.lerp(
+        this.cockpitGearLever.rotation.x, controls.gearDown ? -0.18 : -0.88, blend
+      );
+    }
+    if (this.cockpitParkingBrakeLever) {
+      this.cockpitParkingBrakeLever.rotation.z = THREE.MathUtils.lerp(
+        this.cockpitParkingBrakeLever.rotation.z, controls.brakes > 0.5 ? -0.45 : 0.18, blend
+      );
+    }
   }
 
   private updateScreens(state: FlightState): void {
