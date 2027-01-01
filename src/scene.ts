@@ -16,6 +16,8 @@ import {
   A320_WING_STATIONS,
   createControlPanelGeometry,
   createFuselageGeometry,
+  createFuselagePatchGeometry,
+  fuselageSurfacePointAt,
   createLiftingSurfaceGeometry,
   createVerticalControlPanelGeometry,
   createVerticalFinGeometry,
@@ -717,10 +719,14 @@ export class A320Scene {
     const controlSkin = new THREE.MeshPhysicalMaterial({ color: 0xdfe5e8, roughness: 0.42, metalness: 0.16, clearcoat: 0.34, side: THREE.DoubleSide });
 
     // Main body is a single multi-station loft at the 37.57 m A320neo length.
+    const cockpitWindshieldCutout = {
+      zMin: -15.45,
+      zMax: -14.95,
+      angleMin: 2 * Math.PI / 64,
+      angleMax: 30 * Math.PI / 32
+    };
     const fuselage = new THREE.Mesh(
-      createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, {
-        zMin: -15.45, zMax: -14.95, angleMin: 0.20, angleMax: 2.94
-      }),
+      createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, cockpitWindshieldCutout),
       skin
     );
     fuselage.name = "Watertight A320neo fuselage loft";
@@ -1096,28 +1102,54 @@ export class A320Scene {
     passengerWindows.castShadow = false;
     this.aircraft.add(passengerWindows);
 
-    // Flight-deck windshield glazing and mullions are integrated into the nose.
-    for (let pane = 0; pane < 4; pane++) {
-      const x = -1.18 + pane * 0.79;
-      const windscreen = new THREE.Mesh(new THREE.PlaneGeometry(0.73, 0.96), glass);
-      windscreen.position.set(x, 0.78, -15.28 - Math.abs(x) * 0.07);
-      windscreen.rotation.y = x * -0.055;
-      this.aircraft.add(windscreen);
+    // The panoramic glass is a curved patch sampled from the same fuselage
+    // loft and exact radial boundaries as the cutout above. It is offset only
+    // 3 mm from the skin, with tubular curved frames closing the perimeter.
+    const windscreenGlass = new THREE.Mesh(
+      createFuselagePatchGeometry(A320_FUSELAGE_STATIONS, cockpitWindshieldCutout, 28, 2, 1.002),
+      glass
+    );
+    windscreenGlass.name = "Curved A320neo flight-deck windscreen";
+    windscreenGlass.castShadow = false;
+    this.aircraft.add(windscreenGlass);
+    this.collisionMeshes.push(windscreenGlass);
+
+    const mullion = new THREE.MeshStandardMaterial({
+      color: 0x1c2c35, metalness: 0.42, roughness: 0.34
+    });
+    const windscreenPoint = (z: number, angle: number): THREE.Vector3 =>
+      fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, z, angle, 1.012);
+    const zMin = cockpitWindshieldCutout.zMin;
+    const zMid = (cockpitWindshieldCutout.zMin + cockpitWindshieldCutout.zMax) * 0.5;
+    const zMax = cockpitWindshieldCutout.zMax;
+    const angleMin = cockpitWindshieldCutout.angleMin;
+    const angleMax = cockpitWindshieldCutout.angleMax;
+
+    // Five curved vertical posts separate the captain/FO panes and side windows.
+    for (let postIndex = 0; postIndex <= 4; postIndex++) {
+      const angle = THREE.MathUtils.lerp(angleMin, angleMax, postIndex / 4);
+      const curve = new THREE.CatmullRomCurve3([
+        windscreenPoint(zMin, angle),
+        windscreenPoint(zMid, angle),
+        windscreenPoint(zMax, angle)
+      ]);
+      const post = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.036, 8, false), mullion);
+      post.name = `Curved windshield mullion ${postIndex + 1}`;
+      this.aircraft.add(post);
     }
-    const windscreenFrame = new THREE.Group();
-    const mullion = new THREE.MeshStandardMaterial({ color: 0x1c2c35, metalness: 0.42, roughness: 0.34 });
-    for (const x of [-1.56, -0.79, 0, 0.79, 1.56]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.96, 0.10), mullion);
-      post.position.set(x, 0.78, -15.18 - Math.abs(x) * 0.07);
-      windscreenFrame.add(post);
+
+    // Upper and lower rails follow the curved fuselage section, not flat chords.
+    for (const [z, name] of [[zMin, "lower"], [zMax, "upper"]] as const) {
+      const railPoints: THREE.Vector3[] = [];
+      for (let sample = 0; sample <= 28; sample++) {
+        const angle = THREE.MathUtils.lerp(angleMin, angleMax, sample / 28);
+        railPoints.push(windscreenPoint(z, angle));
+      }
+      const railCurve = new THREE.CatmullRomCurve3(railPoints);
+      const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 32, 0.042, 8, false), mullion);
+      rail.name = `Curved windshield ${name} rail`;
+      this.aircraft.add(rail);
     }
-    const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(3.18, 0.10, 0.10), mullion);
-    lowerRail.position.set(0, 0.27, -15.22);
-    windscreenFrame.add(lowerRail);
-    const upperRail = new THREE.Mesh(new THREE.BoxGeometry(3.18, 0.09, 0.10), mullion);
-    upperRail.position.set(0, 1.29, -15.22);
-    windscreenFrame.add(upperRail);
-    this.aircraft.add(windscreenFrame);
 
     // Flush anti-collision lenses replace the old floating point-light beacon.
     for (const y of [1.88, -1.88]) {
