@@ -1155,7 +1155,7 @@ export class A320Scene {
     // Two pilot seats, side consoles, and the instrument deck all fit inside
     // the 3.95 m pressure shell. The eye point is aft of the windshield and
     // forward of the main instrument panel.
-    this.buildCockpit(darkBlue, metal, glass);
+    this.buildCockpit(darkBlue, navy, metal);
 
     // Dual retractable landing lights are mounted just aft of the nose radome.
     for (const side of [-1, 1]) {
