@@ -279,8 +279,8 @@ export class A320Scene {
     const noseProfile = [
       new THREE.Vector2(1.95, 0), new THREE.Vector2(1.92, 0.8),
       new THREE.Vector2(1.78, 1.8), new THREE.Vector2(1.48, 3.0),
-      new THREE.Vector2(1.05, 4.2), new THREE.Vector2(0.58, 5.25),
-      new THREE.Vector2(0.2, 6.05), new THREE.Vector2(0.025, 6.55)
+      new THREE.Vector2(1.05, 4.2), new THREE.Vector2(0.62, 5.15),
+      new THREE.Vector2(0.34, 5.85), new THREE.Vector2(0.28, 6.1)
     ];
     const nose = new THREE.Mesh(new THREE.LatheGeometry(noseProfile, 48), skin);
     nose.rotation.x = -Math.PI / 2;
@@ -288,6 +288,12 @@ export class A320Scene {
     nose.castShadow = true;
     nose.receiveShadow = true;
     this.aircraft.add(nose);
+    // A small spherical radome cap closes the Lathe profile with a visibly
+    // rounded end rather than converging to a needle-like point.
+    const radomeCap = new THREE.Mesh(new THREE.SphereGeometry(0.28, 32, 20), skin);
+    radomeCap.position.set(0, 0, -19.02);
+    radomeCap.castShadow = true;
+    this.aircraft.add(radomeCap);
     const tailCone = new THREE.Mesh(new THREE.ConeGeometry(2.0, 5.6, 32, 1), skin);
     tailCone.rotation.x = Math.PI / 2;
     tailCone.position.z = 16.8;
