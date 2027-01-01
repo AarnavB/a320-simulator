@@ -444,7 +444,6 @@ export class A320Scene {
         uniform vec3 uCloudColor;
         uniform vec3 uSunDirection;
         uniform float uSteps;
-        uniform vec3 cameraPosition;
         varying vec3 vWorldPosition;
         float hash21(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -475,7 +474,7 @@ export class A320Scene {
             float distanceAlongRay = 900.0 + float(i) * (39000.0 / max(uSteps, 1.0));
             vec3 p = cameraPosition + ray * distanceAlongRay;
             float height = p.y - uCloudBase;
-            if (height > -100.0 && height < 2500.0) {
+            if (height > -1400.0 && height < 2500.0) {
               vec2 flow = vec2(uTime * 0.00055, -uTime * 0.00019);
               float n = cloudFbm(p.xz * 0.00019 + flow);
               float coverageEdge = mix(0.88, 0.40, uCoverage);
