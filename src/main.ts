@@ -5,6 +5,7 @@ import { A320Scene, type CameraMode } from "./scene";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = `
+  <div id="loading" class="loading-screen"><div class="loading-mark">A<span>320</span></div><div class="loading-track"><i></i></div><p>INITIALISING FLIGHT DECK</p></div>
   <canvas id="sim-canvas" aria-label="Interactive three-dimensional Airbus A320 flight simulator"></canvas>
   <div class="vignette"></div>
   <header class="topbar">
