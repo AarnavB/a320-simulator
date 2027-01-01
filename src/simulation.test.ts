@@ -83,10 +83,16 @@ describe("A320Simulation fixed-step integration", () => {
 
     let peakAltitudeM = sim.state.altitudeM;
     let reachedAirborne = false;
+    let peakGLoad = sim.state.gLoad;
+    let peakPitchDeg = sim.state.pitchDeg;
+    let peakIasKt = sim.state.indicatedAirspeedKt;
     for (let frame = 0; frame < 45 * 60; frame++) {
       sim.step(1 / 60);
       reachedAirborne ||= !sim.state.onGround;
       peakAltitudeM = Math.max(peakAltitudeM, sim.state.altitudeM);
+      peakGLoad = Math.max(peakGLoad, sim.state.gLoad);
+      peakPitchDeg = Math.max(peakPitchDeg, sim.state.pitchDeg);
+      peakIasKt = Math.max(peakIasKt, sim.state.indicatedAirspeedKt);
     }
 
     expect(
@@ -104,7 +110,10 @@ describe("A320Simulation fixed-step integration", () => {
         verticalSpeedMps: sim.state.verticalSpeedMps
       })
     ).toBe(false);
-    expect(reachedAirborne).toBe(true);
+    expect(
+      reachedAirborne,
+      JSON.stringify({ peakAltitudeM, peakGLoad, peakPitchDeg, peakIasKt, finalState: sim.state })
+    ).toBe(true);
     expect(peakAltitudeM).toBeGreaterThan(25);
     expect(sim.state.indicatedAirspeedKt).toBeGreaterThan(120);
   });
