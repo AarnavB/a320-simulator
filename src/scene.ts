@@ -1021,7 +1021,7 @@ export class A320Scene {
       // 2.52 m front envelope. The inner barrel, fan, stators and plug remain visible.
       const engine = new THREE.Group();
       engine.name = side < 0 ? "Left CFM LEAP-1A turbofan" : "Right CFM LEAP-1A turbofan";
-      engine.position.set(side * 6.55, -0.92, 1.80);
+      engine.position.set(side * 6.55, -0.74, 1.80);
       const nacelleStations = [
         { z: -2.55, outerRadiusX: 1.30, outerRadiusY: 1.26, innerRadiusX: 1.12, innerRadiusY: 1.08 },
         { z: -2.42, outerRadiusX: 1.30, outerRadiusY: 1.26, innerRadiusX: 1.12, innerRadiusY: 1.08 },
@@ -1071,7 +1071,8 @@ export class A320Scene {
       fanRotor.position.z = -2.18;
       const fanDisk = new THREE.Mesh(new THREE.CircleGeometry(1.085, 96), fanCavity);
       fanDisk.rotation.y = Math.PI;
-      fanDisk.position.z = 0.045;
+      // Backing disc sits aft of the rotating blade faces.
+      fanDisk.position.z = 0.205;
       fanRotor.add(fanDisk);
       const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.255, 0.54, 48, 2), fanTitanium);
       spinner.rotation.x = -Math.PI / 2;
@@ -1182,7 +1183,7 @@ export class A320Scene {
         { height: 0.68, chord: 1.72, leadingZ: -0.55 }
       ], 0.16, 12, 26), white);
       pylon.name = "Swept engine-to-wing pylon fairing";
-      pylon.position.set(0, 0.47, 0.08);
+      pylon.position.set(0, 0.27, 0.08);
       pylon.castShadow = true;
       pylon.receiveShadow = true;
       engine.add(pylon);
@@ -1225,6 +1226,7 @@ export class A320Scene {
       coreGlow.visible = false;
       engine.add(coreGlow);
       this.engineGlow.push(coreGlow);
+    }
     this.aircraft.add(horizontalStabilizer);
     this.horizontalStabilizerAssembly = horizontalStabilizer;
 
@@ -1392,12 +1394,9 @@ export class A320Scene {
     for (const side of [-1, 1]) {
       const noseDoor = new THREE.Group();
       noseDoor.name = `${side < 0 ? "Left" : "Right"} flush nose-gear bay door`;
-      const doorAngle = side > 0 ? 0.0 : Math.PI;
-      const doorPoint = fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, -14.25, doorAngle, 1.006);
-      noseDoor.position.copy(doorPoint);
-      noseDoor.rotation.z = 0;
+      noseDoor.position.set(side * 0.19, -1.705, -14.55);
       const panel = new THREE.Mesh(createRoundedAccessPanelGeometry(0.34, 1.35, 0.020, 0.045), white);
-      panel.position.set(0, 0, 0.675);
+      panel.position.z = 0.675;
       panel.castShadow = true;
       panel.receiveShadow = true;
       noseDoor.add(panel);
@@ -3551,23 +3550,23 @@ export class A320Scene {
 
       const count = trail.alphas.length;
       const nozzle = this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.92, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 4.32
       ));
       const aftPoint = this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.92, 5.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 5.32
       ));
       const aft = aftPoint.sub(nozzle).normalize();
       const lateralPoint = this.aircraft.localToWorld(new THREE.Vector3(
-        (trail.seed === 17 ? -6.55 : 6.55) + 1, -0.92, 4.32
+        (trail.seed === 17 ? -6.55 : 6.55) + 1, -0.74, 4.32
       ));
       const lateral = lateralPoint.sub(this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.92, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 4.32
       ))).normalize();
       const upPoint = this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, 0.08, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, 0.26, 4.32
       ));
       const up = upPoint.sub(this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.92, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 4.32
       ))).normalize();
 
       for (let i = 0; i < count; i++) {
