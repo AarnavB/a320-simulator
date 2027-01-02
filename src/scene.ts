@@ -397,6 +397,7 @@ export class A320Scene {
   private motionBlurPass?: AfterimagePass;
   private readonly highQuality: boolean;
   private readonly lowPowerDevice: boolean;
+  private readonly visualQaMode: boolean;
   private visibleTileLimit: number;
   private readonly baseVisibleTileLimit: number;
   private readonly maxPixelRatio: number;
@@ -529,6 +530,7 @@ export class A320Scene {
       window.matchMedia("(max-width: 760px)").matches ||
       (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
     this.lowPowerDevice = lowPowerDevice;
+    this.visualQaMode = new URLSearchParams(window.location.search).get("visual-qa") === "1";
     this.highQuality = !lowPowerDevice && navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
     this.baseVisibleTileLimit = this.highQuality ? 48 : 30;
     this.visibleTileLimit = this.baseVisibleTileLimit;
@@ -2902,8 +2904,16 @@ export class A320Scene {
     this.airportLayer.position.set(this.worldOriginX, 0, this.worldOriginZ);
 
     this.buildRunway();
-    this.buildAirportEnvironment();
     this.worldAirports = nearbyAirports.length ? [...nearbyAirports] : [...WORLD_AIRPORTS];
+    if (this.visualQaMode) {
+      // Aircraft QA renders the real model, runway and lighting but omits the
+      // procedural terrain/traffic workload so software-WebGL captures remain deterministic.
+      this.activeAirportIdent = airport.ident;
+      this.highwayTileLines.clear();
+      this.lastTerrainStreamMs = performance.now();
+      return;
+    }
+    this.buildAirportEnvironment();
     this.activeAirportIdent = airport.ident;
     this.highwayTileLines.clear();
     this.buildIntercityRoads(this.worldAirports);
@@ -3504,11 +3514,12 @@ export class A320Scene {
     // Keep volumetric layers centred on the active view so long flights do not
     // leave the sky/weather bubble behind at the airport origin.
     this.cloudLayer.position.copy(this.camera.position);
-    this.updateWeatherParticles(_dt);
-
-    this.updateTraffic(_dt, now);
-    this.streamVisibleTerrain();
-    this.processTerrainWork(now);
+    if (!this.visualQaMode) {
+      this.updateWeatherParticles(_dt);
+      this.updateTraffic(_dt, now);
+      this.streamVisibleTerrain();
+      this.processTerrainWork(now);
+    }
 
     if (now - this.lastShadowRefreshMs >= 1200) {
       this.sunLight.target.position.copy(this.aircraft.position);

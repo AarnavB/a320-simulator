@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 
-const baseUrl = "http://127.0.0.1:4173";
+const baseUrl = "http://127.0.0.1:4173/?visual-qa=1";
 const outputDir = "artifacts/visual-qa";
 await mkdir(outputDir, { recursive: true });
 
