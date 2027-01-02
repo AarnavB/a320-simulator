@@ -62,9 +62,9 @@ try {
   let engineStarted = false;
   try {
     await page.evaluate(() => {
-      document.querySelector<HTMLButtonElement>('[data-open="systems"]')?.click();
-      document.querySelector<HTMLButtonElement>("#engine-start")?.click();
-      const slider = document.querySelector<HTMLInputElement>("#thrust-slider");
+      document.querySelector('[data-open="systems"]')?.click();
+      document.querySelector("#engine-start")?.click();
+      const slider = document.querySelector("#thrust-slider");
       if (slider) {
         slider.value = "82";
         slider.dispatchEvent(new Event("input", { bubbles: true }));
@@ -121,8 +121,10 @@ try {
   await capture("04-elevated.png");
 
   const diagnostics = await page.evaluate(() => {
-    const canvas = document.querySelector<HTMLCanvasElement>("#sim-canvas");
-    const gl = canvas?.getContext("webgl2") || canvas?.getContext("webgl");
+    const canvas = document.querySelector("#sim-canvas");
+    const gl = canvas instanceof HTMLCanvasElement
+      ? (canvas.getContext("webgl2") || canvas.getContext("webgl"))
+      : null;
     return {
       canvasWidth: canvas?.width ?? 0,
       canvasHeight: canvas?.height ?? 0,

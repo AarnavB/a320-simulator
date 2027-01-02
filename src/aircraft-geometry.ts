@@ -375,12 +375,14 @@ export function createFuselagePaneGeometry(
   pane: FuselagePaneProfile,
   longitudinalSegments = 20,
   angularSegments = 12,
-  surfaceScale = 1.006
+  surfaceScale = 1.006,
+  cornerRadiusFraction = 0.075
 ): THREE.BufferGeometry {
   if (stations.length < 2 || pane.zFront >= pane.zRear ||
       pane.frontAngleMin >= pane.frontAngleMax ||
       pane.rearAngleMin >= pane.rearAngleMax ||
-      longitudinalSegments < 2 || angularSegments < 2 || surfaceScale <= 1) {
+      longitudinalSegments < 2 || angularSegments < 2 || surfaceScale <= 1 ||
+      cornerRadiusFraction < 0 || cornerRadiusFraction > 0.22) {
     throw new RangeError("Invalid curved fuselage pane profile.");
   }
   if (pane.zFront < stations[0].z || pane.zRear > stations[stations.length - 1].z) {
@@ -392,8 +394,16 @@ export function createFuselagePaneGeometry(
   for (let row = 0; row <= longitudinalSegments; row++) {
     const u = row / longitudinalSegments;
     const z = THREE.MathUtils.lerp(pane.zFront, pane.zRear, u);
-    const low = THREE.MathUtils.lerp(pane.frontAngleMin, pane.rearAngleMin, u);
-    const high = THREE.MathUtils.lerp(pane.frontAngleMax, pane.rearAngleMax, u);
+    const lowBase = THREE.MathUtils.lerp(pane.frontAngleMin, pane.rearAngleMin, u);
+    const highBase = THREE.MathUtils.lerp(pane.frontAngleMax, pane.rearAngleMax, u);
+    const cornerProgress = cornerRadiusFraction > 0
+      ? THREE.MathUtils.clamp(Math.min(u, 1 - u) / cornerRadiusFraction, 0, 1)
+      : 1;
+    const cornerInset = cornerRadiusFraction *
+      (1 - Math.sqrt(Math.max(0, 1 - (1 - cornerProgress) ** 2)));
+    const paneWidth = highBase - lowBase;
+    const low = lowBase + paneWidth * cornerInset;
+    const high = highBase - paneWidth * cornerInset;
     for (let column = 0; column <= angularSegments; column++) {
       const v = column / angularSegments;
       const angle = THREE.MathUtils.lerp(low, high, v);

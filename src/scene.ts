@@ -594,8 +594,8 @@ export class A320Scene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.scene.background = new THREE.Color(0x657b9a);
-    this.scene.fog = new THREE.Fog(0x657b9a, 10500, 36000);
+    this.scene.background = new THREE.Color(this.visualQaMode ? 0x7b8995 : 0x657b9a);
+    this.scene.fog = new THREE.Fog(this.visualQaMode ? 0x7b8995 : 0x657b9a, 10500, 36000);
 
     this.hemisphereLight = new THREE.HemisphereLight(0xb7cbe8, 0x252b40, 0.92);
     this.scene.add(this.hemisphereLight);
@@ -619,6 +619,7 @@ export class A320Scene {
 
     const sky = new Sky();
     sky.scale.setScalar(450000);
+    sky.visible = !this.visualQaMode;
     this.skyMaterial = sky.material as THREE.ShaderMaterial;
     const skyUniforms = this.skyMaterial.uniforms;
     skyUniforms["turbidity"].value = 5.8;
@@ -1066,7 +1067,7 @@ export class A320Scene {
       // 2.52 m front envelope. The inner barrel, fan, stators and plug remain visible.
       const engine = new THREE.Group();
       engine.name = side < 0 ? "Left CFM LEAP-1A turbofan" : "Right CFM LEAP-1A turbofan";
-      engine.position.set(side * 6.55, -0.74, 1.80);
+      engine.position.set(side * 6.55, -0.74, -0.35);
       const nacelleStations = [
         { z: -2.55, outerRadiusX: 1.30, outerRadiusY: 1.26, innerRadiusX: 1.12, innerRadiusY: 1.08 },
         { z: -2.42, outerRadiusX: 1.30, outerRadiusY: 1.26, innerRadiusX: 1.12, innerRadiusY: 1.08 },
@@ -1114,7 +1115,8 @@ export class A320Scene {
       const fanRotor = new THREE.Group();
       fanRotor.name = "LEAP-1A 18-blade front fan rotor";
       fanRotor.position.z = -2.18;
-      const fanDisk = new THREE.Mesh(new THREE.CircleGeometry(1.085, 96), fanCavity);
+      // Annular backing leaves the central compressor/combustor sightline open.
+      const fanDisk = new THREE.Mesh(new THREE.RingGeometry(0.91, 1.085, 96), fanCavity);
       fanDisk.rotation.y = Math.PI;
       fanDisk.position.z = 0.205;
       fanRotor.add(fanDisk);
@@ -3448,7 +3450,15 @@ export class A320Scene {
 
   update(state: FlightState, _dt: number, controls?: FlightControls): void {
     if (!this.origin || this.disposed) return;
-    this.updateEnvironmentCycle(_dt);
+    if (!this.visualQaMode) {
+      this.updateEnvironmentCycle(_dt);
+    } else {
+      this.sunLight.color.setHex(0xffffff);
+      this.sunLight.intensity = 1.12;
+      this.hemisphereLight.color.setHex(0xd7e0e8);
+      this.hemisphereLight.groundColor.setHex(0x434c55);
+      this.hemisphereLight.intensity = 0.82;
+    }
     const now = performance.now();
     const planeY = state.altitudeM - this.worldOriginElevationM - (state.onGround ? state.gearCompressionM : 0);
     const aircraftX = this.worldOriginX + state.east;
@@ -3502,7 +3512,7 @@ export class A320Scene {
       this.camera.lookAt(this.aircraft.position);
     } else {
       const orbitHeading = heading + this.orbitYaw;
-      const distance = 43;
+      const distance = this.visualQaMode ? 28 : 43;
       this.camera.position.set(
         aircraftX - Math.sin(orbitHeading) * Math.cos(this.orbitPitch) * distance,
         planeY + 8 + Math.sin(this.orbitPitch) * distance,
@@ -3618,23 +3628,23 @@ export class A320Scene {
 
       const count = trail.alphas.length;
       const nozzle = this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.74, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 2.60
       ));
       const aftPoint = this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.74, 5.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 3.60
       ));
       const aft = aftPoint.sub(nozzle).normalize();
       const lateralPoint = this.aircraft.localToWorld(new THREE.Vector3(
-        (trail.seed === 17 ? -6.55 : 6.55) + 1, -0.74, 4.32
+        (trail.seed === 17 ? -6.55 : 6.55) + 1, -0.74, 2.60
       ));
       const lateral = lateralPoint.sub(this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.74, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 2.60
       ))).normalize();
       const upPoint = this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, 0.26, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, 0.26, 2.60
       ));
       const up = upPoint.sub(this.aircraft.localToWorld(new THREE.Vector3(
-        trail.seed === 17 ? -6.55 : 6.55, -0.74, 4.32
+        trail.seed === 17 ? -6.55 : 6.55, -0.74, 2.60
       ))).normalize();
 
       for (let i = 0; i < count; i++) {
