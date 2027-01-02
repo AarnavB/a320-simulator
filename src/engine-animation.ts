@@ -24,3 +24,31 @@ export function advanceFanSpoolRpm(
   const blend = 1 - Math.exp(-step / timeConstantSeconds);
   return currentRpm + (targetRpm - currentRpm) * blend;
 }
+
+
+export const LEAP1A_N2_RPM_AT_100_PERCENT = 16645;
+export const LEAP1A_N2_MAX_LIMIT_RPM = 19391;
+
+/** Convert simulated N2 percent into LEAP-1A high-pressure spool rpm. */
+export function leap1aN2PercentToRpm(n2Percent: number): number {
+  if (!Number.isFinite(n2Percent)) return 0;
+  const boundedPercent = Math.max(0, Math.min(100, n2Percent));
+  return boundedPercent * LEAP1A_N2_RPM_AT_100_PERCENT / 100;
+}
+
+/** First-order visual inertia for the independent high-pressure spool. */
+export function advanceHighPressureSpoolRpm(
+  currentRpm: number,
+  n2Percent: number,
+  dtSeconds: number,
+  timeConstantSeconds = 0.24
+): number {
+  if (!Number.isFinite(currentRpm) || !Number.isFinite(dtSeconds) ||
+      !Number.isFinite(timeConstantSeconds) || timeConstantSeconds <= 0) {
+    throw new RangeError("Invalid high-pressure spool state.");
+  }
+  const targetRpm = leap1aN2PercentToRpm(n2Percent);
+  const step = Math.max(0, Math.min(0.12, dtSeconds));
+  const blend = 1 - Math.exp(-step / timeConstantSeconds);
+  return currentRpm + (targetRpm - currentRpm) * blend;
+}

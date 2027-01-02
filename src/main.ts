@@ -44,6 +44,7 @@ app.innerHTML = `
     <div class="hud-title"><span>AIRCRAFT SYSTEMS</span><span class="system-indicator"></span></div>
     <div class="system-row"><span>ENGINES</span><strong id="hud-engines" class="status-off">OFFLINE</strong></div>
     <div class="system-row"><span>ENGINE N1</span><strong id="hud-n1">0 / 0%</strong></div>
+    <div class="system-row"><span>ENGINE N2</span><strong id="hud-n2">0 / 0%</strong></div>
     <div class="system-row"><span>FUEL ON BOARD</span><strong id="hud-fuel">11,800 KG</strong></div>
     <div class="system-row"><span>FLAPS / SLATS</span><strong id="hud-flaps">1</strong></div>
     <div class="system-row"><span>LANDING GEAR</span><strong id="hud-gear">DOWN</strong></div>
@@ -452,6 +453,7 @@ function updateHud(): void {
   text("hud-pitch", `PITCH ${s.pitchDeg.toFixed(1)}°`);
   text("hud-g", `${s.gLoad.toFixed(1)} G`);
   text("hud-n1", `${Math.round(s.engineN1)} / ${Math.round(s.engineN1)}%`);
+  text("hud-n2", `${Math.round(s.engineN2)} / ${Math.round(s.engineN2)}%`);
   text("hud-fuel", `${Math.round(s.fuelKg).toLocaleString()} KG`);
   text("hud-flaps", String(sim.controls.flaps));
   text("hud-gear", s.gearPhase !== "idle"

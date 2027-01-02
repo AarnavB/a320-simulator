@@ -60,6 +60,8 @@ export interface FlightState {
   yawRateDeg: number;
   fuelKg: number;
   engineN1: number;
+  /** High-pressure spool speed in percent N2; idle schedule is approximate. */
+  engineN2: number;
   onGround: boolean;
   stalled: boolean;
   overspeed: boolean;
@@ -301,6 +303,7 @@ export class A320Simulation {
     yawRateDeg: 0,
     fuelKg: DEFAULT_CONFIG.initialFuelKg,
     engineN1: 0,
+    engineN2: 0,
     onGround: true,
     stalled: false,
     overspeed: false,
@@ -405,6 +408,7 @@ export class A320Simulation {
       yawRateDeg: 0,
       fuelKg: this.config.initialFuelKg,
       engineN1: 0,
+      engineN2: 0,
       onGround: true,
       stalled: false,
       overspeed: false,
@@ -538,6 +542,13 @@ export class A320Simulation {
     const spoolTimeConstant = targetN1 > s.engineN1 ? 3.2 : 2.0;
     s.engineN1 += (targetN1 - s.engineN1) * (1 - Math.exp(-dt / spoolTimeConstant));
     if (!c.engineRunning && s.engineN1 < 0.05) s.engineN1 = 0;
+
+    // Independent high-pressure spool. The 60% N2 idle schedule is a visual/
+    // game approximation, not a published LEAP-1A FADEC idle operating schedule.
+    const targetN2 = c.engineRunning && s.fuelKg > 0 ? 60 + c.thrust * 40 : 0;
+    const n2SpoolTimeConstant = targetN2 > s.engineN2 ? 1.9 : 1.45;
+    s.engineN2 += (targetN2 - s.engineN2) * (1 - Math.exp(-dt / n2SpoolTimeConstant));
+    if (!c.engineRunning && s.engineN2 < 0.05) s.engineN2 = 0;
 
     const throttleAboveIdle = c.engineRunning && s.fuelKg > 0
       ? clamp((s.engineN1 - 20) / 80, 0, 1)

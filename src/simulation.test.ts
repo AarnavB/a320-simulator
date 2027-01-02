@@ -48,6 +48,7 @@ describe("A320Simulation fixed-step integration", () => {
       "bankDeg",
       "fuelKg",
       "engineN1",
+      "engineN2",
       "flightTime"
     ] as const) {
       expect(thirtyFps.state[field], field).toBeCloseTo(sixtyFps.state[field], 8);
@@ -60,6 +61,8 @@ describe("A320Simulation fixed-step integration", () => {
     advanceAtFrameRate(sim, 8, 60);
 
     expect(sim.state.engineN1).toBeGreaterThan(20);
+    expect(sim.state.engineN2).toBeGreaterThan(60);
+    expect(sim.state.engineN2).toBeLessThanOrEqual(100);
     expect(sim.state.speedMps).toBeGreaterThan(5);
     expect(sim.state.fuelKg).toBeLessThan(DEFAULT_CONFIG.initialFuelKg);
   });
@@ -202,6 +205,7 @@ describe("A320Simulation fixed-step integration", () => {
     advanceAtFrameRate(sim, 5, 60);
 
     expect(sim.state.engineN1).toBe(0);
+    expect(sim.state.engineN2).toBe(0);
     expect(sim.state.speedMps).toBe(0);
     expect(sim.state.flightTime).toBeCloseTo(5, 8);
   });

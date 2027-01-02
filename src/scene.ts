@@ -22,7 +22,7 @@ import {
   toSceneWheelContact
 } from "./aircraft-contacts";
 import type { FlightControls, FlightState } from "./simulation";
-import { advanceFanSpoolRpm } from "./engine-animation";
+import { advanceFanSpoolRpm, advanceHighPressureSpoolRpm } from "./engine-animation";
 import {
   A320_FIN_STATIONS,
   A320_FUSELAGE_STATIONS,
@@ -469,6 +469,8 @@ export class A320Scene {
   private readonly engineFanBlurDiscs: THREE.Mesh[] = [];
   private readonly engineCoreFans: THREE.Group[] = [];
   private readonly engineFanRpm: number[] = [];
+  private readonly engineHighPressureRotors: THREE.Group[] = [];
+  private readonly engineHighPressureRpm: number[] = [];
   private readonly exhaustTrails: ExhaustTrail[] = [];
   private readonly wheelMeshes: THREE.Mesh[] = [];
   private readonly movingSurfaces: Array<{
@@ -1170,6 +1172,96 @@ export class A320Scene {
       }
       engine.add(compressorRotor);
       this.engineCoreFans.push(compressorRotor);
+
+      // Ten high-pressure compressor rotor rows and nine stator rows on N2.
+      const highPressureCompressor = new THREE.Group();
+      highPressureCompressor.name = "LEAP-1A ten-stage high-pressure compressor rotor";
+      const highPressureCompressorStators = new THREE.Group();
+      highPressureCompressorStators.name = "LEAP-1A high-pressure compressor stators";
+      const hpcPosition = -0.36;
+      highPressureCompressor.position.z = hpcPosition;
+      highPressureCompressorStators.position.z = hpcPosition;
+      const hpcStageCount = 10;
+      for (let stageIndex = 0; stageIndex < hpcStageCount; stageIndex++) {
+        const progress = stageIndex / (hpcStageCount - 1);
+        const rootRadius = THREE.MathUtils.lerp(0.17, 0.13, progress);
+        const tipRadius = THREE.MathUtils.lerp(0.66, 0.49, progress);
+        const rootChord = THREE.MathUtils.lerp(0.13, 0.085, progress);
+        const tipChord = rootChord * 0.48;
+        const axialOffset = -0.34 + stageIndex * 0.075;
+        const bladeCount = 34 - stageIndex;
+        const rotorGeometry = createTurbofanFanBladeGeometry(
+          rootRadius, tipRadius, rootChord, tipChord, 0.14, 18, 10
+        );
+        addRotorBladeRow(highPressureCompressor, rotorGeometry, fanTitanium, bladeCount, axialOffset);
+        if (stageIndex < hpcStageCount - 1) {
+          const statorGeometry = createTurbofanFanBladeGeometry(
+            rootRadius * 0.99, tipRadius * 0.985, rootChord * 0.82, tipChord * 0.86, 0.12, 16, 8
+          );
+          addRotorBladeRow(
+            highPressureCompressorStators,
+            statorGeometry,
+            hotSectionMetal,
+            bladeCount + 2,
+            axialOffset + 0.037,
+            0.10
+          );
+        }
+      }
+
+      // Annular combustor diffuser/liner between the compressor and HPT.
+      const combustor = new THREE.Group();
+      combustor.name = "LEAP-1A annular combustor";
+      const combustorOuter = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.060, 14, 72), hotSectionMetal);
+      combustorOuter.position.z = 0.56;
+      const combustorInner = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.042, 12, 72), fanCavity);
+      combustorInner.position.z = 0.57;
+      combustor.add(combustorOuter, combustorInner);
+      for (let port = 0; port < 12; port++) {
+        const angle = port / 12 * Math.PI * 2;
+        const swirler = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.010, 6, 16), metal);
+        swirler.position.set(Math.cos(angle) * 0.46, Math.sin(angle) * 0.46, 0.61);
+        combustor.add(swirler);
+      }
+
+      // Two high-pressure turbine rows, mechanically coupled to the HPC on N2.
+      const highPressureTurbine = new THREE.Group();
+      highPressureTurbine.name = "LEAP-1A two-stage high-pressure turbine rotor";
+      highPressureTurbine.position.z = 1.00;
+      const highPressureTurbineStators = new THREE.Group();
+      highPressureTurbineStators.name = "LEAP-1A HPT nozzle guide vanes";
+      for (let stageIndex = 0; stageIndex < 2; stageIndex++) {
+        const rootRadius = 0.12;
+        const tipRadius = 0.45 - stageIndex * 0.025;
+        const chord = 0.145 - stageIndex * 0.015;
+        const rotorGeometry = createTurbofanFanBladeGeometry(
+          rootRadius, tipRadius, chord, chord * 0.44, 0.19, 18, 10
+        );
+        addRotorBladeRow(highPressureTurbine, rotorGeometry, hotSectionMetal, 36 - stageIndex * 2, stageIndex * 0.15);
+        const statorGeometry = createTurbofanFanBladeGeometry(
+          rootRadius, tipRadius, chord * 0.86, chord * 0.40, 0.16, 18, 10
+        );
+        addRotorBladeRow(
+          highPressureTurbineStators,
+          statorGeometry,
+          metal,
+          38 - stageIndex * 2,
+          stageIndex * 0.15 + 0.075,
+          0.08
+        );
+      }
+
+      const highPressureSpool = new THREE.Group();
+      highPressureSpool.name = "LEAP-1A independent N2 shaft";
+      highPressureSpool.add(highPressureCompressor, highPressureTurbine);
+      engine.add(
+        highPressureCompressorStators,
+        highPressureTurbineStators,
+        combustor,
+        highPressureSpool
+      );
+      this.engineHighPressureRotors.push(highPressureSpool);
+      this.engineHighPressureRpm.push(0);
 
       // Thrust-reverser sleeve break lines and internal cascade/guide vanes.
       for (const z of [0.16, 0.44, 0.72]) {
@@ -3788,6 +3880,13 @@ export class A320Scene {
       const firstCoreRotor = index * 2;
       this.engineCoreFans[firstCoreRotor].rotation.z += step * angularVelocity;
       this.engineCoreFans[firstCoreRotor + 1].rotation.z += step * angularVelocity;
+
+      const n2Percent = THREE.MathUtils.clamp(state.engineN2, 0, 100);
+      this.engineHighPressureRpm[index] = advanceHighPressureSpoolRpm(
+        this.engineHighPressureRpm[index], n2Percent, step, 0.24
+      );
+      this.engineHighPressureRotors[index].rotation.z +=
+        step * this.engineHighPressureRpm[index] * Math.PI * 2 / 60;
     }
     if (this.horizontalStabilizerAssembly) {
       this.horizontalStabilizerAssembly.rotation.x = THREE.MathUtils.lerp(
