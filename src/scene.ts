@@ -30,6 +30,8 @@ import {
   createControlPanelGeometry,
   createFuselageGeometry,
   createFuselagePatchGeometry,
+  createFuselagePaneGeometry,
+  createLiftingSurfacePanelGeometry,
   createRoundedAccessPanelGeometry,
   fuselageSurfacePointAt,
   createLiftingSurfaceGeometry,
@@ -741,9 +743,14 @@ export class A320Scene {
     const darkBlue = new THREE.MeshStandardMaterial({ color: 0x123f65, roughness: 0.36, metalness: 0.28 });
     const navy = new THREE.MeshStandardMaterial({ color: 0x07345b, metalness: 0.25, roughness: 0.38 });
     const glass = new THREE.MeshPhysicalMaterial({
-      color: 0x102b3a, metalness: 0.12, roughness: 0.075,
-      transparent: true, opacity: 0.88, transmission: 0.12, clearcoat: 1,
-      side: THREE.DoubleSide, depthWrite: false
+      color: 0x183746, metalness: 0.08, roughness: 0.12,
+      transparent: false, opacity: 1, transmission: 0.0,
+      reflectivity: 0.82, clearcoat: 1, clearcoatRoughness: 0.08,
+      side: THREE.DoubleSide
+    });
+    const cockpitGasket = new THREE.MeshStandardMaterial({
+      color: 0x080e12, roughness: 0.74, metalness: 0.02,
+      side: THREE.DoubleSide
     });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x101317, roughness: 0.96 });
     const metal = new THREE.MeshStandardMaterial({ color: 0x8e9aa2, metalness: 0.82, roughness: 0.24 });
@@ -756,16 +763,10 @@ export class A320Scene {
     });
 
     // Main body is a single multi-station loft at the 37.57 m A320neo length.
-    const cockpitWindshieldCutout = {
-      // Wide forward flight-deck aperture: from the sloped radome shoulder to
-      // the roof line, spanning both captain/FO panes and the centre mullions.
-      zMin: -16.72,
-      zMax: -15.18,
-      angleMin: Math.PI * 0.285,
-      angleMax: Math.PI * 0.715
-    };
+    // Keep the forward fuselage pressure shell continuous. The six cockpit
+    // glazing panels are separate inset meshes fitted to this uncut loft below.
     const fuselage = new THREE.Mesh(
-      createFuselageGeometry(A320_FUSELAGE_STATIONS, 96, cockpitWindshieldCutout, 10),
+      createFuselageGeometry(A320_FUSELAGE_STATIONS, 96, undefined, 12),
       skin
     );
     fuselage.name = "Watertight A320neo fuselage loft";
@@ -776,9 +777,9 @@ export class A320Scene {
 
     // The nose radome joint and rear pressure-bulkhead seam are fine, shallow
     // rings placed against the loft, not disconnected floating primitives.
-    const radomeSeam = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.018, 10, 80), metal);
-    radomeSeam.scale.set(1, 1.02, 1);
-    radomeSeam.position.set(0, 0.02, -16.84);
+    const radomeSeam = new THREE.Mesh(new THREE.TorusGeometry(1.37, 0.012, 10, 96), metal);
+    radomeSeam.scale.set(1, 1.04, 1);
+    radomeSeam.position.set(0, 0.02, -16.78);
     this.aircraft.add(radomeSeam);
 
     // Main wings are closed cambered airfoil shells with sweep, taper and
@@ -795,74 +796,74 @@ export class A320Scene {
       this.collisionMeshes.push(wing);
 
       // Sharklet wingtip fences rise from the outer wing with a mild outward cant.
+      const tipSection = surfacePointAtSpan(A320_WING_STATIONS, 17.72);
       const winglet = new THREE.Mesh(
         createVerticalFinGeometry([
-          { height: 0.0, chord: 1.45, leadingZ: 0.05 },
-          { height: 0.75, chord: 1.28, leadingZ: 0.28 },
-          { height: 1.55, chord: 0.94, leadingZ: 0.58 },
-          { height: 2.25, chord: 0.47, leadingZ: 0.92 }
-        ], 0.12, 8, 16),
+          { height: 0.0, chord: 1.72, leadingZ: 0.00 },
+          { height: 0.58, chord: 1.55, leadingZ: 0.18 },
+          { height: 1.22, chord: 1.12, leadingZ: 0.48 },
+          { height: 1.92, chord: 0.62, leadingZ: 0.86 },
+          { height: 2.38, chord: 0.34, leadingZ: 1.12 }
+        ], 0.10, 16, 28),
         white
       );
-      winglet.position.set(side * 17.72, 0.95, 0.0);
-      // Both winglets cant outward. The former same-sign cant inverted the
-      // direction on one side and made the pair look asymmetric.
+      winglet.name = side < 0 ? "Left integrated A320neo sharklet" : "Right integrated A320neo sharklet";
+      // Root overlaps the actual swept-back wingtip; station z values are now
+      // relative to the wingtip leading edge instead of the fuselage datum.
+      winglet.position.set(side * 17.66, tipSection.baseY - 0.035, tipSection.leadingZ - 0.08);
       winglet.rotation.z = -side * THREE.MathUtils.degToRad(8);
       winglet.castShadow = true;
       winglet.receiveShadow = true;
       this.aircraft.add(winglet);
       this.collisionMeshes.push(winglet);
 
-      // Independent high-lift slat sections along the leading edge.
+      // Five separate slat sections, modelled from the same upper-surface
+      // equation as the wing. A small forward stand-off preserves the deployed
+      // slat cove; at zero flap they remain visually attached to the leading edge.
       for (const [index, range] of [
         [0, [2.0, 5.0]], [1, [5.35, 8.2]], [2, [8.55, 11.35]],
         [3, [11.7, 15.3]], [4, [15.45, 17.15]]
       ] as const) {
         const centre = (range[0] + range[1]) * 0.5;
-        const inner = surfacePointAtSpan(A320_WING_STATIONS, range[0]);
-        const outer = surfacePointAtSpan(A320_WING_STATIONS, range[1]);
+        const startFraction = 0.018;
         const base = surfacePointAtSpan(A320_WING_STATIONS, centre);
         const panel = new THREE.Group();
-        panel.name = `${side < 0 ? "Left" : "Right"} slat ${index + 1}`;
+        panel.name = `${side < 0 ? "Left" : "Right"} leading-edge slat ${index + 1}`;
         panel.position.set(
           side * centre,
-          base.baseY + airfoilUpperSurfaceOffset(0.045, base.chord, 0.115) + 0.018,
-          base.leadingZ - 0.18
+          base.baseY + airfoilUpperSurfaceOffset(startFraction, base.chord, 0.115) + 0.012,
+          base.leadingZ + base.chord * startFraction - 0.065
         );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
-          createControlPanelGeometry(range[1] - range[0], inner.chord * 0.15, outer.chord * 0.15, 0.07),
+          createLiftingSurfacePanelGeometry(A320_WING_STATIONS, range[0], range[1], startFraction, 0.19, 0.115, 0.045, 18, 30),
           controlSkin
         );
         mesh.castShadow = true;
+        mesh.receiveShadow = true;
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
         this.movingSurfaces.push({ group: panel, kind: "slat", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
-      // Two independent flap sections per side, inboard of the ailerons.
+      // Fowler flap skins are exact portions of the wing airfoil. At zero
+      // deflection they sit flush; the simulated carriage translates them aft
+      // before rotating them down.
       for (const [index, range] of [[0, [2.55, 7.15]], [1, [7.45, 10.75]]] as const) {
         const centre = (range[0] + range[1]) * 0.5;
-        const inner = surfacePointAtSpan(A320_WING_STATIONS, range[0]);
-        const outer = surfacePointAtSpan(A320_WING_STATIONS, range[1]);
         const base = surfacePointAtSpan(A320_WING_STATIONS, centre);
         const hinge = 0.69;
         const panel = new THREE.Group();
         panel.name = `${side < 0 ? "Left" : "Right"} Fowler flap ${index + 1}`;
         panel.position.set(
           side * centre,
-          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.018,
+          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.006,
           base.leadingZ + base.chord * hinge
         );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
-          createControlPanelGeometry(
-            range[1] - range[0],
-            inner.chord * (1 - hinge),
-            outer.chord * (1 - hinge),
-            0.10
-          ),
+          createLiftingSurfacePanelGeometry(A320_WING_STATIONS, range[0], range[1], hinge, 0.995, 0.115, 0.055, 24, 36),
           controlSkin
         );
         mesh.castShadow = true;
@@ -873,56 +874,55 @@ export class A320Scene {
         this.movingSurfaces.push({ group: panel, kind: "flap", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
-      // Outboard aileron: differential motion is driven from the roll input.
+      // Outboard aileron conforms to the wing section and remains flush when neutral.
       {
         const range: [number, number] = [11.35, 16.65];
         const centre = (range[0] + range[1]) * 0.5;
-        const inner = surfacePointAtSpan(A320_WING_STATIONS, range[0]);
-        const outer = surfacePointAtSpan(A320_WING_STATIONS, range[1]);
         const base = surfacePointAtSpan(A320_WING_STATIONS, centre);
         const hinge = 0.72;
         const panel = new THREE.Group();
         panel.name = `${side < 0 ? "Left" : "Right"} aileron`;
         panel.position.set(
           side * centre,
-          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.014,
+          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.006,
           base.leadingZ + base.chord * hinge
         );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
-          createControlPanelGeometry(range[1] - range[0], inner.chord * (1 - hinge), outer.chord * (1 - hinge), 0.075),
+          createLiftingSurfacePanelGeometry(A320_WING_STATIONS, range[0], range[1], hinge, 0.995, 0.115, 0.045, 22, 32),
           controlSkin
         );
         mesh.castShadow = true;
+        mesh.receiveShadow = true;
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
         this.movingSurfaces.push({ group: panel, kind: "aileron", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
-      // Five individually animated spoiler/speed-brake panels per wing.
+      // Five flush, conformal spoiler panels per wing. Neutral panels match the
+      // wing skin; the dark panel undersides only become visible when deployed.
       const spoilerRanges: Array<[number, number]> = [
         [3.15, 4.85], [5.0, 6.7], [6.85, 8.55], [8.7, 10.4], [10.55, 12.25]
       ];
       spoilerRanges.forEach(([from, to], index) => {
         const centre = (from + to) * 0.5;
-        const inner = surfacePointAtSpan(A320_WING_STATIONS, from);
-        const outer = surfacePointAtSpan(A320_WING_STATIONS, to);
         const base = surfacePointAtSpan(A320_WING_STATIONS, centre);
-        const hinge = 0.39;
+        const hinge = 0.365;
         const panel = new THREE.Group();
         panel.name = `${side < 0 ? "Left" : "Right"} spoiler ${index + 1}`;
         panel.position.set(
           side * centre,
-          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.028,
+          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.004,
           base.leadingZ + base.chord * hinge
         );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
-          createControlPanelGeometry(to - from, inner.chord * 0.18, outer.chord * 0.18, 0.065),
-          new THREE.MeshPhysicalMaterial({ color: 0x858f96, roughness: 0.5, metalness: 0.62, side: THREE.DoubleSide })
+          createLiftingSurfacePanelGeometry(A320_WING_STATIONS, from, to, hinge, 0.595, 0.115, 0.035, 16, 24),
+          controlSkin
         );
         mesh.castShadow = true;
+        mesh.receiveShadow = true;
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
@@ -940,25 +940,18 @@ export class A320Scene {
 
       const tailRange: [number, number] = [1.25, 5.75];
       const tailCentre = (tailRange[0] + tailRange[1]) * 0.5;
-      const tailInner = surfacePointAtSpan(A320_TAILPLANE_STATIONS, tailRange[0]);
-      const tailOuter = surfacePointAtSpan(A320_TAILPLANE_STATIONS, tailRange[1]);
       const tailBase = surfacePointAtSpan(A320_TAILPLANE_STATIONS, tailCentre);
       const elevatorHinge = 0.68;
       const elevator = new THREE.Group();
       elevator.name = `${side < 0 ? "Left" : "Right"} elevator`;
       elevator.position.set(
         side * tailCentre,
-        tailBase.baseY - 1.10,
+        tailBase.baseY - 1.10 + airfoilUpperSurfaceOffset(elevatorHinge, tailBase.chord, 0.10) + 0.006,
         tailBase.leadingZ + tailBase.chord * elevatorHinge - 12.20
       );
       elevator.scale.x = side;
       const elevatorMesh = new THREE.Mesh(
-        createControlPanelGeometry(
-          tailRange[1] - tailRange[0],
-          tailInner.chord * (1 - elevatorHinge),
-          tailOuter.chord * (1 - elevatorHinge),
-          0.07
-        ),
+        createLiftingSurfacePanelGeometry(A320_TAILPLANE_STATIONS, tailRange[0], tailRange[1], elevatorHinge, 0.995, 0.10, 0.035, 20, 30),
         controlSkin
       );
       elevatorMesh.castShadow = true;
@@ -1287,53 +1280,60 @@ export class A320Scene {
     passengerWindows.castShadow = false;
     this.aircraft.add(passengerWindows);
 
-    // The panoramic glass is a curved patch sampled from the same fuselage
-    // loft and exact radial boundaries as the cutout above. It is offset only
-    // 3 mm from the skin, with tubular curved frames closing the perimeter.
-    const windscreenGlass = new THREE.Mesh(
-      createFuselagePatchGeometry(A320_FUSELAGE_STATIONS, cockpitWindshieldCutout, 64, 12, 1.004),
-      glass
-    );
-    windscreenGlass.name = "Curved A320neo flight-deck windscreen";
-    windscreenGlass.castShadow = false;
-    this.aircraft.add(windscreenGlass);
-    this.collisionMeshes.push(windscreenGlass);
+    // Six separately sealed cockpit windows: four windscreen panes and two
+    // side sliding panes. Each curved quadrilateral follows the interpolated
+    // fuselage radius; a slightly larger black gasket sits behind the glass.
+    const cockpitPaneProfiles = [
+      { zFront: -17.38, zRear: -16.83, frontAngleMin: 0.64, frontAngleMax: 1.03, rearAngleMin: 0.77, rearAngleMax: 1.19 },
+      { zFront: -16.77, zRear: -16.18, frontAngleMin: 0.86, frontAngleMax: 1.28, rearAngleMin: 0.92, rearAngleMax: 1.34 },
+      { zFront: -16.12, zRear: -15.50, frontAngleMin: 0.49, frontAngleMax: 0.90, rearAngleMin: 0.52, rearAngleMax: 0.94 }
+    ] as const;
+    for (const side of [-1, 1] as const) {
+      for (let index = 0; index < cockpitPaneProfiles.length; index++) {
+        const profile = cockpitPaneProfiles[index];
+        const mirrored = side > 0 ? profile : {
+          ...profile,
+          frontAngleMin: Math.PI - profile.frontAngleMax,
+          frontAngleMax: Math.PI - profile.frontAngleMin,
+          rearAngleMin: Math.PI - profile.rearAngleMax,
+          rearAngleMax: Math.PI - profile.rearAngleMin
+        };
+        const gasketProfile = {
+          ...mirrored,
+          zFront: mirrored.zFront - 0.018,
+          zRear: mirrored.zRear + 0.018,
+          frontAngleMin: mirrored.frontAngleMin - 0.014,
+          frontAngleMax: mirrored.frontAngleMax + 0.014,
+          rearAngleMin: mirrored.rearAngleMin - 0.014,
+          rearAngleMax: mirrored.rearAngleMax + 0.014
+        };
+        const glassProfile = {
+          ...mirrored,
+          zFront: mirrored.zFront + 0.018,
+          zRear: mirrored.zRear - 0.018,
+          frontAngleMin: mirrored.frontAngleMin + 0.018,
+          frontAngleMax: mirrored.frontAngleMax - 0.018,
+          rearAngleMin: mirrored.rearAngleMin + 0.018,
+          rearAngleMax: mirrored.rearAngleMax - 0.018
+        };
+        const gasket = new THREE.Mesh(
+          createFuselagePaneGeometry(A320_FUSELAGE_STATIONS, gasketProfile, 24, 14, 1.006),
+          cockpitGasket
+        );
+        gasket.name = `${side < 0 ? "Left" : "Right"} cockpit pane ${index + 1} black gasket`;
+        gasket.castShadow = false;
+        gasket.renderOrder = 5;
+        this.aircraft.add(gasket);
 
-    const mullion = new THREE.MeshStandardMaterial({
-      color: 0x1c2c35, metalness: 0.42, roughness: 0.34
-    });
-    const windscreenPoint = (z: number, angle: number): THREE.Vector3 =>
-      fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, z, angle, 1.010);
-    const zMin = cockpitWindshieldCutout.zMin;
-    const zMid = (cockpitWindshieldCutout.zMin + cockpitWindshieldCutout.zMax) * 0.5;
-    const zMax = cockpitWindshieldCutout.zMax;
-    const angleMin = cockpitWindshieldCutout.angleMin;
-    const angleMax = cockpitWindshieldCutout.angleMax;
-
-    // Five curved vertical posts separate the captain/FO panes and side windows.
-    for (let postIndex = 0; postIndex <= 4; postIndex++) {
-      const angle = THREE.MathUtils.lerp(angleMin, angleMax, postIndex / 4);
-      const curve = new THREE.CatmullRomCurve3([
-        windscreenPoint(zMin, angle),
-        windscreenPoint(zMid, angle),
-        windscreenPoint(zMax, angle)
-      ]);
-      const post = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.032, 8, false), mullion);
-      post.name = `Curved windshield mullion ${postIndex + 1}`;
-      this.aircraft.add(post);
-    }
-
-    // Upper and lower rails follow the curved fuselage section, not flat chords.
-    for (const [z, name] of [[zMin, "lower"], [zMax, "upper"]] as const) {
-      const railPoints: THREE.Vector3[] = [];
-      for (let sample = 0; sample <= 28; sample++) {
-        const angle = THREE.MathUtils.lerp(angleMin, angleMax, sample / 28);
-        railPoints.push(windscreenPoint(z, angle));
+        const pane = new THREE.Mesh(
+          createFuselagePaneGeometry(A320_FUSELAGE_STATIONS, glassProfile, 24, 14, 1.012),
+          glass
+        );
+        pane.name = `${side < 0 ? "Left" : "Right"} cockpit ${index < 2 ? "windscreen" : "sliding side"} glass ${index + 1}`;
+        pane.castShadow = false;
+        pane.renderOrder = 6;
+        this.aircraft.add(pane);
       }
-      const railCurve = new THREE.CatmullRomCurve3(railPoints);
-      const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 64, 0.034, 8, false), mullion);
-      rail.name = `Curved windshield ${name} rail`;
-      this.aircraft.add(rail);
     }
 
     // Flush anti-collision lenses replace the old floating point-light beacon.
@@ -3454,7 +3454,7 @@ export class A320Scene {
             flapAngle * 0.20;
           break;
         case "spoiler":
-          targetX = -controls.spoilers * THREE.MathUtils.degToRad(52);
+          targetX = -controls.spoilers * THREE.MathUtils.degToRad(38);
           // Spoilers 2–5 assist roll on the down-going wing; spoiler 1 is
           // reserved for symmetric speed-brake/ground-spoiler deployment.
           if ((surface.index ?? 0) >= 1) {
