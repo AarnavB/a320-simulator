@@ -64,6 +64,16 @@ export const A320_FUSELAGE_STATIONS: FuselageStation[] = [
   { z: 18.785, radiusX: 0.26, radiusY: 0.25 }
 ];
 
+export const A320_DOOR_REFERENCE_STATIONS = {
+  forwardPassenger: A320_FUSELAGE_STATIONS[0].z + 5.04,
+  forwardCargo: A320_FUSELAGE_STATIONS[0].z + 8.16,
+  forwardOverwingExit: A320_FUSELAGE_STATIONS[0].z + 14.43,
+  aftOverwingExit: A320_FUSELAGE_STATIONS[0].z + 15.28,
+  aftCargo: A320_FUSELAGE_STATIONS[0].z + 22.69,
+  bulkCargo: A320_FUSELAGE_STATIONS[0].z + 26.29,
+  aftPassenger: A320_FUSELAGE_STATIONS[0].z + 29.53
+} as const;
+
 export const A320_WING_STATIONS: LiftingSurfaceStation[] = [
   { span: 1.85, chord: 6.15, leadingZ: -5.35, baseY: -0.28 },
   { span: 3.2, chord: 5.82, leadingZ: -4.66, baseY: -0.18 },

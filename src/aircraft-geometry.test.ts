@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   A320_FIN_STATIONS,
   A320_FUSELAGE_STATIONS,
+  A320_DOOR_REFERENCE_STATIONS,
   A320_TAILPLANE_STATIONS,
   A320_WING_STATIONS,
   createControlPanelGeometry,
@@ -62,6 +63,16 @@ function expectClosedTriangleSurface(geometry: THREE.BufferGeometry): void {
 }
 
 describe("parametric A320neo airframe geometry", () => {
+  it("places the A320neo passenger, exit and cargo doors at Airbus reference stations", () => {
+    expect(A320_DOOR_REFERENCE_STATIONS.forwardPassenger).toBeCloseTo(-13.745, 3);
+    expect(A320_DOOR_REFERENCE_STATIONS.forwardCargo).toBeCloseTo(-10.625, 3);
+    expect(A320_DOOR_REFERENCE_STATIONS.forwardOverwingExit).toBeCloseTo(-4.355, 3);
+    expect(A320_DOOR_REFERENCE_STATIONS.aftOverwingExit).toBeCloseTo(-3.505, 3);
+    expect(A320_DOOR_REFERENCE_STATIONS.aftCargo).toBeCloseTo(3.905, 3);
+    expect(A320_DOOR_REFERENCE_STATIONS.bulkCargo).toBeCloseTo(7.505, 3);
+    expect(A320_DOOR_REFERENCE_STATIONS.aftPassenger).toBeCloseTo(10.745, 3);
+  });
+
   it("builds a closed, finite fuselage loft at the published A320neo length scale", () => {
     const geometry = createFuselageGeometry(A320_FUSELAGE_STATIONS);
     expectFiniteGeometry(geometry);

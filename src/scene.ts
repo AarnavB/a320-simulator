@@ -30,6 +30,7 @@ import {
 import {
   A320_FIN_STATIONS,
   A320_FUSELAGE_STATIONS,
+  A320_DOOR_REFERENCE_STATIONS,
   A320_TAILPLANE_STATIONS,
   A320_WING_STATIONS,
   createControlPanelGeometry,
@@ -1582,13 +1583,17 @@ export class A320Scene {
       color: 0x142b36, metalness: 0.08, roughness: 0.12, clearcoat: 0.92,
       clearcoatRoughness: 0.12
     });
-    const passengerWindows = new THREE.InstancedMesh(passengerWindowGeometry, passengerWindowMaterial, 50);
+    const passengerWindows = new THREE.InstancedMesh(passengerWindowGeometry, passengerWindowMaterial, 54);
     const windowDummy = new THREE.Object3D();
     let windowIndex = 0;
     for (const side of [-1, 1]) {
       const angle = side > 0 ? 0.13 : Math.PI - 0.13;
-      for (let index = 0; index < 25; index++) {
-        const z = -5.55 + index * 0.80;
+      for (let index = 0; index < 27; index++) {
+        const z = -11.9 + index * 0.80;
+        if (
+          Math.abs(z - A320_DOOR_REFERENCE_STATIONS.forwardOverwingExit) < 0.43 ||
+          Math.abs(z - A320_DOOR_REFERENCE_STATIONS.aftOverwingExit) < 0.43
+        ) continue;
         const point = fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, z, angle, 1.008);
         const radiusX = Math.max(1e-6, Math.hypot(point.x, point.y));
         const section = A320_FUSELAGE_STATIONS.reduce((best, current) =>
@@ -1609,19 +1614,52 @@ export class A320Scene {
         passengerWindows.setMatrixAt(windowIndex++, windowDummy.matrix);
       }
 
+      const doorWindowMaterial = new THREE.MeshPhysicalMaterial({
+        color: 0x17303d, roughness: 0.14, metalness: 0.04,
+        clearcoat: 1, clearcoatRoughness: 0.10
+      });
+      const doorHandleMaterial = new THREE.MeshStandardMaterial({
+        color: 0x3e4a52, roughness: 0.48, metalness: 0.62
+      });
+      const doorPortholeGeometry = new THREE.SphereGeometry(1, 20, 16);
+
+      const surfaceFrameAt = (z: number, angle: number): {
+        point: THREE.Vector3;
+        orientation: THREE.Matrix4;
+      } => {
+        const point = fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, z, angle, 1.014);
+        const section = A320_FUSELAGE_STATIONS.reduce((best, current) =>
+          Math.abs(current.z - z) < Math.abs(best.z - z) ? current : best
+        );
+        const tangent = new THREE.Vector3(
+          -Math.sin(angle) * section.radiusX,
+          Math.cos(angle) * section.radiusY,
+          0
+        ).normalize();
+        const longitudinal = new THREE.Vector3(0, 0, 1);
+        const outward = new THREE.Vector3(point.x, point.y, 0).normalize();
+        return {
+          point,
+          orientation: new THREE.Matrix4().makeBasis(tangent, longitudinal, outward)
+        };
+      };
+
       const addFuselageDoorOutline = (
         zCentre: number,
-        halfLength: number,
-        halfAngle: number,
-        label: string
+        halfLongitudinalWidth: number,
+        halfVerticalAngle: number,
+        label: string,
+        verticalAngleOffset = 0
       ): void => {
-        const centreAngle = side > 0 ? 0 : Math.PI;
-        const zMin = zCentre - halfLength;
-        const zMax = zCentre + halfLength;
-        const angleMin = centreAngle - halfAngle;
-        const angleMax = centreAngle + halfAngle;
-        const cornerZ = Math.min(0.15, halfLength * 0.20);
-        const cornerAngle = Math.min(0.055, halfAngle * 0.28);
+        // On both sides positive vertical offsets move the door toward the
+        // crown; negative offsets move cargo hatches toward the belly.
+        const centreAngle = side > 0 ? verticalAngleOffset : Math.PI - verticalAngleOffset;
+        const zMin = zCentre - halfLongitudinalWidth;
+        const zMax = zCentre + halfLongitudinalWidth;
+        const angleMin = centreAngle - halfVerticalAngle;
+        const angleMax = centreAngle + halfVerticalAngle;
+        const cornerZ = Math.min(0.12, halfLongitudinalWidth * 0.20);
+        const cornerAngle = Math.min(0.055, halfVerticalAngle * 0.16);
         const shape = new THREE.Shape();
         shape.moveTo(zMin + cornerZ, angleMin);
         shape.lineTo(zMax - cornerZ, angleMin);
@@ -1632,23 +1670,94 @@ export class A320Scene {
         shape.quadraticCurveTo(zMin, angleMax, zMin, angleMax - cornerAngle);
         shape.lineTo(zMin, angleMin + cornerAngle);
         shape.quadraticCurveTo(zMin, angleMin, zMin + cornerZ, angleMin);
-        const perimeter = shape.getPoints(8).slice(0, -1).map(point =>
-          fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, point.x, point.y, 1.006)
+        const perimeter = shape.getPoints(10).slice(0, -1).map(point =>
+          fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, point.x, point.y, 1.007)
         );
-        // The perimeter already contains sampled quadratic corner arcs. A
-        // Catmull-Rom pass through it bows the long rails and makes the door
-        // appear oval; keep each sampled rail segment linear instead.
         const outline = new THREE.LineLoop(
           new THREE.BufferGeometry().setFromPoints(perimeter),
           new THREE.LineBasicMaterial({ color: 0x303b42, transparent: true, opacity: 0.88 })
         );
-        outline.name = `${side < 0 ? "Left" : "Right"} ${label} rounded-rect door seam`;
+        outline.name = `${side < 0 ? "Left" : "Right"} ${label} tall rounded-rectangle seam`;
         this.aircraft.add(outline);
+
+        if (label.includes("passenger")) {
+          // Airbus passenger doors carry a small oval viewing window and a
+          // recessed external handle. Both are mounted tangent to the body.
+          const portholeAngle = centreAngle + (side > 0 ? 0.29 : -0.29);
+          const portholeFrame = surfaceFrameAt(zCentre, portholeAngle);
+          const porthole = new THREE.Mesh(doorPortholeGeometry, doorWindowMaterial);
+          porthole.name = `${label} inspection window`;
+          porthole.position.copy(portholeFrame.point);
+          porthole.quaternion.setFromRotationMatrix(portholeFrame.orientation);
+          porthole.scale.set(0.12, 0.12, 0.026);
+          this.aircraft.add(porthole);
+
+          const handleAngle = centreAngle + (side > 0 ? -0.27 : 0.27);
+          const handleFrame = surfaceFrameAt(zCentre + 0.23, handleAngle);
+          const handle = new THREE.Mesh(
+            new THREE.BoxGeometry(0.055, 0.16, 0.022),
+            doorHandleMaterial
+          );
+          handle.name = `${label} recessed handle`;
+          handle.position.copy(handleFrame.point);
+          handle.quaternion.setFromRotationMatrix(handleFrame.orientation);
+          this.aircraft.add(handle);
+        }
       };
-      addFuselageDoorOutline(-7.45, 0.91, 0.215, "forward passenger");
-      addFuselageDoorOutline(13.1, 0.88, 0.205, "aft passenger");
-      addFuselageDoorOutline(-11.1, 0.66, 0.27, "forward cargo");
-      addFuselageDoorOutline(9.8, 0.62, 0.25, "aft cargo");
+
+      // Airbus nose-referenced door stations (m): passenger 5.04 / 29.53;
+      // overwing exits 14.43 / 15.28; cargo 8.16 / 22.69 / 26.29.
+      addFuselageDoorOutline(
+        A320_DOOR_REFERENCE_STATIONS.forwardPassenger,
+        0.40,
+        0.47,
+        "forward passenger"
+      );
+      addFuselageDoorOutline(
+        A320_DOOR_REFERENCE_STATIONS.aftPassenger,
+        0.40,
+        0.47,
+        "aft passenger"
+      );
+      addFuselageDoorOutline(
+        A320_DOOR_REFERENCE_STATIONS.forwardOverwingExit,
+        0.42,
+        0.19,
+        "forward overwing exit",
+        0.44
+      );
+      addFuselageDoorOutline(
+        A320_DOOR_REFERENCE_STATIONS.aftOverwingExit,
+        0.42,
+        0.19,
+        "aft overwing exit",
+        0.44
+      );
+
+      // Cargo compartment doors appear on the starboard/right fuselage side only.
+      if (side > 0) {
+        addFuselageDoorOutline(
+          A320_DOOR_REFERENCE_STATIONS.forwardCargo,
+          1.34,
+          0.44,
+          "forward cargo",
+          -0.36
+        );
+        addFuselageDoorOutline(
+          A320_DOOR_REFERENCE_STATIONS.aftCargo,
+          1.34,
+          0.44,
+          "aft cargo",
+          -0.36
+        );
+        addFuselageDoorOutline(
+          A320_DOOR_REFERENCE_STATIONS.bulkCargo,
+          0.56,
+          0.31,
+          "bulk cargo",
+          -0.33
+        );
+      }
 
       const staticPort = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), darkBlue);
       const staticPoint = fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, -2.5, angle, 1.012);
@@ -1657,6 +1766,7 @@ export class A320Scene {
       staticPort.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), outward);
       this.aircraft.add(staticPort);
     }
+    passengerWindows.count = windowIndex;
     passengerWindows.instanceMatrix.needsUpdate = true;
     passengerWindows.castShadow = false;
     this.aircraft.add(passengerWindows);
