@@ -16,6 +16,7 @@ import {
   createLiftingSurfaceGeometry,
   createVerticalControlPanelGeometry,
   createVerticalFinGeometry,
+  verticalSurfacePointAtHeight,
   airfoilUpperSurfaceOffset,
   createRoundedAccessPanelGeometry,
   surfacePointAtSpan
@@ -157,6 +158,15 @@ describe("parametric A320neo airframe geometry", () => {
     expect(nacelle.boundingBox!.max.x).toBeCloseTo(1.30, 2);
     expect(nacelle.boundingBox!.min.z).toBeCloseTo(-2.55, 3);
     expect(nacelle.boundingBox!.max.z).toBeCloseTo(2.55, 3);
+  });
+
+  it("interpolates vertical fin station sweeps continuously", () => {
+    const before = verticalSurfacePointAtHeight(A320_FIN_STATIONS, 4.0 - 0.001);
+    const at = verticalSurfacePointAtHeight(A320_FIN_STATIONS, 4.0);
+    const after = verticalSurfacePointAtHeight(A320_FIN_STATIONS, 4.0 + 0.001);
+    const a = (at.leadingZ - before.leadingZ) / 0.001;
+    const b = (after.leadingZ - at.leadingZ) / 0.001;
+    expect(Math.abs(a - b)).toBeLessThan(0.02);
   });
 
   it("creates swept, cambered fan blades and conformal fin rudder panels", () => {

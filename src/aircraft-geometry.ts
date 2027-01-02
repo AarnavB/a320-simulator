@@ -786,6 +786,21 @@ export function createTurbofanFanBladeGeometry(
   return finishGeometry(positions, indices, "span-x");
 }
 
+export function verticalSurfacePointAtHeight(
+  stations: readonly VerticalSurfaceStation[],
+  height: number
+): VerticalSurfaceStation {
+  if (stations.length < 2) throw new RangeError("A vertical surface needs at least two height stations.");
+  const h = THREE.MathUtils.clamp(height, stations[0].height, stations[stations.length - 1].height);
+  const heights = stations.map(station => station.height);
+  return {
+    height: h,
+    chord: monotoneCubic(heights, stations.map(station => station.chord), h),
+    leadingZ: monotoneCubic(heights, stations.map(station => station.leadingZ), h),
+    centreX: monotoneCubic(heights, stations.map(station => station.centreX ?? 0), h)
+  };
+}
+
 /** Closed vertical fin shell; height is deliberately independent of chord. */
 export function createVerticalFinGeometry(
   stations: readonly VerticalSurfaceStation[],
@@ -907,9 +922,8 @@ export function createVerticalFinPanelGeometry(
       const section = interpolate(height);
       for (let column = 0; column < columns; column++) {
         const fraction = THREE.MathUtils.lerp(chordStartFraction, chordEndFraction, column / chordSegments);
-        const x = (section.centreX ?? 0) + surface * (
-          airfoilThickness(fraction, section.chord, finThicknessRatio) - (surface < 0 ? panelThickness : 0)
-        ) - (anchor.centreX ?? 0);
+        const x = (section.centreX ?? 0) - (anchor.centreX ?? 0) +
+          surface * (airfoilThickness(fraction, section.chord, finThicknessRatio) + panelThickness * 0.5);
         const z = section.leadingZ + section.chord * fraction - anchorZ;
         positions.push(x, height - centreHeight, z);
       }
