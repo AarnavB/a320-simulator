@@ -777,9 +777,9 @@ export class A320Scene {
 
     // The nose radome joint and rear pressure-bulkhead seam are fine, shallow
     // rings placed against the loft, not disconnected floating primitives.
-    const radomeSeam = new THREE.Mesh(new THREE.TorusGeometry(1.37, 0.012, 10, 96), metal);
-    radomeSeam.scale.set(1, 1.04, 1);
-    radomeSeam.position.set(0, 0.02, -16.78);
+    const radomeSeam = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.010, 10, 96), metal);
+    radomeSeam.scale.set(1, 1.02, 1);
+    radomeSeam.position.set(0, 0.02, -17.78);
     this.aircraft.add(radomeSeam);
 
     // Main wings are closed cambered airfoil shells with sweep, taper and

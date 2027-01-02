@@ -36,8 +36,12 @@ export interface SurfacePoint {
 
 export const A320_FUSELAGE_STATIONS: FuselageStation[] = [
   { z: -18.785, radiusX: 0.015, radiusY: 0.015 },
+  { z: -18.66, radiusX: 0.18, radiusY: 0.18, centreY: 0.02 },
   { z: -18.25, radiusX: 0.48, radiusY: 0.47, centreY: 0.02 },
+  { z: -17.82, radiusX: 0.76, radiusY: 0.73, centreY: 0.02 },
   { z: -17.30, radiusX: 1.08, radiusY: 1.02, centreY: 0.02 },
+  { z: -16.78, radiusX: 1.33, radiusY: 1.26, centreY: 0.02 },
+  { z: -16.28, radiusX: 1.49, radiusY: 1.40, centreY: 0.02 },
   { z: -15.85, radiusX: 1.58, radiusY: 1.48, centreY: 0.02 },
   { z: -15.45, radiusX: 1.66, radiusY: 1.56, centreY: 0.02 },
   { z: -15.20, radiusX: 1.71, radiusY: 1.61, centreY: 0.02 },
