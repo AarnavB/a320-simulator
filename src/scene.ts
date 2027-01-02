@@ -22,6 +22,7 @@ import {
   toSceneWheelContact
 } from "./aircraft-contacts";
 import type { FlightControls, FlightState } from "./simulation";
+import { advanceFanSpoolRpm } from "./engine-animation";
 import {
   A320_FIN_STATIONS,
   A320_FUSELAGE_STATIONS,
@@ -819,6 +820,21 @@ export class A320Scene {
     );
     apuOutlet.position.set(0, 0.055, 18.782);
     this.aircraft.add(apuOutlet);
+
+    // A fine radome mould-line follows the elliptical shell exactly, rather
+    // than using a circular torus that cuts through the nose from oblique views.
+    const radomeSeamPoints: THREE.Vector3[] = [];
+    for (let sample = 0; sample <= 96; sample++) {
+      const angle = sample / 96 * Math.PI * 2;
+      radomeSeamPoints.push(fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, -17.55, angle, 1.003));
+    }
+    const radomeSeamCurve = new THREE.CatmullRomCurve3(radomeSeamPoints, true, "centripetal", 0.18);
+    const radomeMouldLine = new THREE.Mesh(
+      new THREE.TubeGeometry(radomeSeamCurve, 144, 0.006, 5, true),
+      metal
+    );
+    radomeMouldLine.name = "Fine radome joint mould-line";
+    this.aircraft.add(radomeMouldLine);
 
     // The radome is integrated into the continuous nose loft; no oversized
     // circular trim ring is added to the forward tip.
@@ -3694,18 +3710,16 @@ export class A320Scene {
     if (this.noseGearAxleAssembly) this.noseGearAxleAssembly.position.y = oleoCompression;
 
     const n1Percent = THREE.MathUtils.clamp(state.engineN1, 0, 100);
-    // Flight model N1 already responds to throttle through its own engine spool
-    // time constant. The visible low-pressure rotor follows that N1 with a small
-    // additional inertia lag: 20% idle -> 580 rpm, 100% -> 2,900 rpm.
+    // Fan, low-pressure compressor and low-pressure turbine are on the same
+    // N1 spool. Their speed follows N1 in rpm, with rotor inertia after FADEC.
     for (let index = 0; index < this.engineFans.length; index++) {
       const fan = this.engineFans[index];
-      const targetRpm = n1Percent * 29;
-      const spoolBlend = 1 - Math.exp(-step / 0.42);
-      this.engineFanRpm[index] += (targetRpm - this.engineFanRpm[index]) * spoolBlend;
-      fan.rotation.z += step * this.engineFanRpm[index] * Math.PI * 2 / 60;
-    }
-    for (const rotor of this.engineCoreFans) {
-      rotor.rotation.z -= step * n1Percent * 29 * 1.28 * Math.PI * 2 / 60;
+      this.engineFanRpm[index] = advanceFanSpoolRpm(this.engineFanRpm[index], n1Percent, step, 0.42);
+      const angularVelocity = this.engineFanRpm[index] * Math.PI * 2 / 60;
+      fan.rotation.z += step * angularVelocity;
+      const firstCoreRotor = index * 2;
+      this.engineCoreFans[firstCoreRotor].rotation.z += step * angularVelocity;
+      this.engineCoreFans[firstCoreRotor + 1].rotation.z += step * angularVelocity;
     }
     if (this.horizontalStabilizerAssembly) {
       this.horizontalStabilizerAssembly.rotation.x = THREE.MathUtils.lerp(
