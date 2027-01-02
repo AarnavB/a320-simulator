@@ -334,6 +334,30 @@ function makePbrSurfaceMaps(seed = 1): {
   return { map, roughness, normal };
 }
 
+
+function createWingPanelHingeSeamGeometry(
+  stations: readonly import("./aircraft-geometry").LiftingSurfaceStation[],
+  side: -1 | 1,
+  spanStart: number,
+  spanEnd: number,
+  chordFraction: number,
+  thicknessRatio = 0.115,
+  surfaceOffset = 0.012
+): THREE.BufferGeometry {
+  const points: THREE.Vector3[] = [];
+  const samples = 32;
+  for (let sample = 0; sample <= samples; sample++) {
+    const span = THREE.MathUtils.lerp(spanStart, spanEnd, sample / samples);
+    const section = surfacePointAtSpan(stations, span);
+    points.push(new THREE.Vector3(
+      side * span,
+      section.baseY + airfoilUpperSurfaceOffset(chordFraction, section.chord, thicknessRatio) + surfaceOffset,
+      section.leadingZ + section.chord * chordFraction
+    ));
+  }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 64, 0.0065, 6, false);
+}
+
 export class A320Scene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(56, 1, 0.1, 52000);
@@ -755,11 +779,14 @@ export class A320Scene {
     const rubber = new THREE.MeshStandardMaterial({ color: 0x101317, roughness: 0.96 });
     const metal = new THREE.MeshStandardMaterial({ color: 0x8e9aa2, metalness: 0.82, roughness: 0.24 });
     const controlSkin = new THREE.MeshPhysicalMaterial({
-      color: 0xe5e9eb, roughness: 0.34, metalness: 0.09,
+      color: 0xe5e9eb, roughness: 0.36, metalness: 0.06,
       roughnessMap: maps.roughness, normalMap: maps.normal,
-      normalScale: new THREE.Vector2(0.018, 0.018),
-      clearcoat: 0.46, clearcoatRoughness: 0.3,
+      normalScale: new THREE.Vector2(0.015, 0.015),
+      clearcoat: 0.40, clearcoatRoughness: 0.32,
       side: THREE.DoubleSide
+    });
+    const controlSeam = new THREE.MeshStandardMaterial({
+      color: 0x879197, roughness: 0.68, metalness: 0.12
     });
 
     // Main body is a single multi-station loft at the 37.57 m A320neo length.
@@ -844,6 +871,10 @@ export class A320Scene {
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
+        this.aircraft.add(new THREE.Mesh(
+          createWingPanelHingeSeamGeometry(A320_WING_STATIONS, side, range[0], range[1], startFraction),
+          controlSeam
+        ));
         this.movingSurfaces.push({ group: panel, kind: "slat", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
@@ -871,6 +902,10 @@ export class A320Scene {
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
+        this.aircraft.add(new THREE.Mesh(
+          createWingPanelHingeSeamGeometry(A320_WING_STATIONS, side, range[0], range[1], hinge),
+          controlSeam
+        ));
         this.movingSurfaces.push({ group: panel, kind: "flap", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
@@ -897,6 +932,10 @@ export class A320Scene {
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
+        this.aircraft.add(new THREE.Mesh(
+          createWingPanelHingeSeamGeometry(A320_WING_STATIONS, side, range[0], range[1], hinge),
+          controlSeam
+        ));
         this.movingSurfaces.push({ group: panel, kind: "aileron", side, baseZ: panel.position.z, baseY: panel.position.y });
       }
 
@@ -926,6 +965,10 @@ export class A320Scene {
         panel.add(mesh);
         this.aircraft.add(panel);
         this.collisionMeshes.push(mesh);
+        this.aircraft.add(new THREE.Mesh(
+          createWingPanelHingeSeamGeometry(A320_WING_STATIONS, side, from, to, hinge),
+          controlSeam
+        ));
         this.movingSurfaces.push({ group: panel, kind: "spoiler", side, index, baseZ: panel.position.z, baseY: panel.position.y });
       });
 
