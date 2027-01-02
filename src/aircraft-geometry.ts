@@ -728,6 +728,11 @@ export function createRoundedAccessPanelGeometry(
   }
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute("uv2", new THREE.BufferAttribute(uvs.slice(), 2));
+  if (geometry.index === null) {
+    const sequentialIndices = new Uint32Array(positions.count);
+    for (let index = 0; index < sequentialIndices.length; index++) sequentialIndices[index] = index;
+    geometry.setIndex(new THREE.BufferAttribute(sequentialIndices, 1));
+  }
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
