@@ -967,66 +967,148 @@ export class A320Scene {
       this.collisionMeshes.push(elevatorMesh);
       this.movingSurfaces.push({ group: elevator, kind: "elevator", side, baseZ: elevator.position.z, baseY: elevator.position.y });
 
-      // Main engine pods use their own elliptical lofts and a detailed fan face.
+      // LEAP-1A: full-length under-wing nacelle, rounded intake lip, exposed
+      // high-bypass fan face, second compressor stage, swept pylon and nozzle.
       const engine = new THREE.Group();
-      engine.name = side < 0 ? "Left LEAP-1A engine" : "Right LEAP-1A engine";
-      engine.position.set(side * 6.55, -1.10, 1.8);
+      engine.name = side < 0 ? "Left CFM LEAP-1A turbofan" : "Right CFM LEAP-1A turbofan";
+      engine.position.set(side * 6.55, -1.10, 1.80);
       const nacelleStations = [
-        { z: -2.55, radiusX: 0.88, radiusY: 0.88 },
-        { z: -2.35, radiusX: 1.18, radiusY: 1.18 },
-        { z: -1.85, radiusX: 1.30, radiusY: 1.30 },
-        { z: -0.9, radiusX: 1.32, radiusY: 1.32 },
-        { z: 0.7, radiusX: 1.29, radiusY: 1.29 },
-        { z: 1.8, radiusX: 1.23, radiusY: 1.23 },
-        { z: 2.3, radiusX: 1.15, radiusY: 1.15 },
-        { z: 2.55, radiusX: 1.03, radiusY: 1.03 }
+        { z: -2.55, radiusX: 0.72, radiusY: 0.72 },
+        { z: -2.42, radiusX: 1.03, radiusY: 1.03 },
+        { z: -2.22, radiusX: 1.22, radiusY: 1.22 },
+        { z: -1.90, radiusX: 1.32, radiusY: 1.32 },
+        { z: -1.30, radiusX: 1.35, radiusY: 1.35 },
+        { z: -0.20, radiusX: 1.35, radiusY: 1.35 },
+        { z: 0.85, radiusX: 1.32, radiusY: 1.32 },
+        { z: 1.65, radiusX: 1.26, radiusY: 1.26 },
+        { z: 2.20, radiusX: 1.17, radiusY: 1.17 },
+        { z: 2.55, radiusX: 1.02, radiusY: 1.02 }
       ];
-      const nacelle = new THREE.Mesh(createFuselageGeometry(nacelleStations, 40), white);
-      nacelle.name = "Engine nacelle shell";
+      const nacelle = new THREE.Mesh(createFuselageGeometry(nacelleStations, 72, undefined, 8), white);
+      nacelle.name = "5.1 m LEAP-1A nacelle outer barrel";
       nacelle.castShadow = true;
       nacelle.receiveShadow = true;
       engine.add(nacelle);
-      const intakeLip = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.085, 14, 56), metal);
-      intakeLip.position.z = -2.31;
+      const intakeLip = new THREE.Mesh(new THREE.TorusGeometry(1.305, 0.062, 20, 88), metal);
+      intakeLip.position.z = -2.405;
       engine.add(intakeLip);
-      const intakeInner = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.045, 10, 48), darkBlue);
-      intakeInner.position.z = -2.37;
-      engine.add(intakeInner);
-      const spinner = new THREE.Mesh(new THREE.SphereGeometry(0.31, 20, 14), metal);
-      spinner.scale.set(1, 1, 1.65);
-      spinner.position.z = -2.11;
-      engine.add(spinner);
+      const innerInlet = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.046, 16, 72), darkBlue);
+      innerInlet.position.z = -2.34;
+      engine.add(innerInlet);
+      const intakeBarrel = new THREE.Mesh(new THREE.TorusGeometry(0.995, 0.022, 10, 72), metal);
+      intakeBarrel.position.z = -2.27;
+      engine.add(intakeBarrel);
+
       const fanRotor = new THREE.Group();
-      fanRotor.position.z = -2.02;
-      const fanDisk = new THREE.Mesh(new THREE.CircleGeometry(1.04, 48), darkBlue);
-      fanDisk.position.z = -0.015;
+      fanRotor.name = "LEAP-1A fan rotor / spinner";
+      fanRotor.position.z = -2.12;
+      const fanDisk = new THREE.Mesh(new THREE.CircleGeometry(0.985, 64), darkBlue);
+      fanDisk.position.z = 0.12;
       fanRotor.add(fanDisk);
-      for (let bladeIndex = 0; bladeIndex < 24; bladeIndex++) {
-        const angle = bladeIndex / 24 * Math.PI * 2;
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.86, 0.035), metal);
-        blade.position.set(Math.cos(angle) * 0.52, Math.sin(angle) * 0.52, 0.015);
-        blade.rotation.z = angle + 0.28;
+      const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.255, 0.46, 32, 1), metal);
+      spinner.rotation.x = -Math.PI / 2;
+      spinner.position.z = -0.13;
+      spinner.castShadow = true;
+      fanRotor.add(spinner);
+      // Eighteen swept fan blades (78-inch fan diameter reference); shape
+      // curves and bevels read as blades rather than rectangular spokes.
+      const bladeShape = new THREE.Shape();
+      bladeShape.moveTo(0.18, -0.105);
+      bladeShape.quadraticCurveTo(0.48, -0.19, 0.94, -0.075);
+      bladeShape.quadraticCurveTo(1.00, -0.015, 0.98, 0.055);
+      bladeShape.quadraticCurveTo(0.69, 0.065, 0.39, 0.16);
+      bladeShape.quadraticCurveTo(0.24, 0.155, 0.18, -0.105);
+      const bladeGeometry = new THREE.ExtrudeGeometry(bladeShape, {
+        depth: 0.052, bevelEnabled: true, bevelSegments: 2,
+        bevelSize: 0.014, bevelThickness: 0.012, curveSegments: 14, steps: 1
+      });
+      for (let bladeIndex = 0; bladeIndex < 18; bladeIndex++) {
+        const blade = new THREE.Mesh(bladeGeometry, new THREE.MeshPhysicalMaterial({
+          color: 0x87939a, metalness: 0.78, roughness: 0.29,
+          clearcoat: 0.48
+        }));
+        blade.rotation.z = bladeIndex / 18 * Math.PI * 2;
+        blade.castShadow = true;
         fanRotor.add(blade);
       }
       engine.add(fanRotor);
       this.engineFans.push(fanRotor);
-      const exhaust = new THREE.Mesh(new THREE.TorusGeometry(0.91, 0.07, 12, 48), darkBlue);
-      exhaust.position.z = 2.34;
-      engine.add(exhaust);
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.4, 3.7), white);
-      pylon.position.set(0, 1.15, 0.25);
+
+      // Dark annular bypass/core depth and a visible stator stage behind the fan.
+      const stator = new THREE.Group();
+      stator.position.z = -1.48;
+      const statorRing = new THREE.Mesh(new THREE.TorusGeometry(0.79, 0.032, 10, 64), metal);
+      stator.add(statorRing);
+      for (let vane = 0; vane < 28; vane++) {
+        const angle = vane / 28 * Math.PI * 2;
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.67, 0.045), metal);
+        blade.position.set(Math.cos(angle) * 0.44, Math.sin(angle) * 0.44, 0);
+        blade.rotation.z = angle + 0.16;
+        stator.add(blade);
+      }
+      engine.add(stator);
+
+      const exhaustOuter = new THREE.Mesh(new THREE.TorusGeometry(0.995, 0.085, 18, 80), metal);
+      exhaustOuter.position.z = 2.44;
+      engine.add(exhaustOuter);
+      const exhaustInner = new THREE.Mesh(new THREE.TorusGeometry(0.865, 0.052, 14, 80), darkBlue);
+      exhaustInner.position.z = 2.40;
+      engine.add(exhaustInner);
+      const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.61, 0.038, 12, 64), metal);
+      coreRing.position.z = 2.28;
+      engine.add(coreRing);
+
+      // The pylon is a swept, tapered airfoil fairing, not a floating box.
+      const pylon = new THREE.Mesh(createVerticalFinGeometry([
+        { height: 0.0, chord: 3.15, leadingZ: -1.70 },
+        { height: 0.42, chord: 2.95, leadingZ: -1.50 },
+        { height: 1.08, chord: 2.42, leadingZ: -1.03 },
+        { height: 1.62, chord: 1.72, leadingZ: -0.42 }
+      ], 0.18, 16, 28), white);
+      pylon.name = "Swept engine-to-wing pylon";
+      pylon.position.set(0, 0.72, 0.10);
       pylon.castShadow = true;
+      pylon.receiveShadow = true;
       engine.add(pylon);
+
       this.aircraft.add(engine);
       this.collisionMeshes.push(nacelle);
 
-      const glow = new THREE.Mesh(new THREE.ConeGeometry(0.68, 6.8, 18, 1, true), new THREE.MeshBasicMaterial({
-        color: 0xffa05d, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false
+      // A small shader-driven hot-core emissive disc sits inside the nozzle.
+      // There is intentionally no afterburner flame: the LEAP-1A has no reheat.
+      const coreGlow = new THREE.Mesh(new THREE.CircleGeometry(0.58, 64), new THREE.ShaderMaterial({
+        uniforms: { uPower: { value: 0 } },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          precision highp float;
+          uniform float uPower;
+          varying vec2 vUv;
+          void main() {
+            vec2 p = vUv * 2.0 - 1.0;
+            float r = length(p);
+            float core = exp(-r * r * 8.0);
+            float halo = exp(-r * r * 2.5);
+            float alpha = clamp((core * 0.64 + halo * 0.18) * uPower, 0.0, 0.72);
+            vec3 colour = mix(vec3(1.0, 0.30, 0.045), vec3(1.0, 0.86, 0.56), core);
+            gl_FragColor = vec4(colour, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        toneMapped: false
       }));
-      glow.rotation.x = -Math.PI / 2;
-      glow.position.set(side * 6.55, -1.10, 8.35);
-      this.aircraft.add(glow);
-      this.engineGlow.push(glow);
+      coreGlow.position.set(0, 0, 2.25);
+      coreGlow.visible = false;
+      engine.add(coreGlow);
+      this.engineGlow.push(coreGlow);
     }
     this.aircraft.add(horizontalStabilizer);
     this.horizontalStabilizerAssembly = horizontalStabilizer;
@@ -1040,8 +1122,8 @@ export class A320Scene {
     this.collisionMeshes.push(fin);
     const rudder = new THREE.Group();
     rudder.name = "Functional rudder";
-    rudder.position.set(0, 2.55, 15.65);
-    const rudderPanel = new THREE.Mesh(createVerticalControlPanelGeometry(6.35, 1.25, 0.09, 0.95), controlSkin);
+    rudder.position.set(0, 2.55, 14.58);
+    const rudderPanel = new THREE.Mesh(createVerticalControlPanelGeometry(6.31, 1.62, 0.105, 0.52, 0.78), controlSkin);
     rudderPanel.castShadow = true;
     rudder.add(rudderPanel);
     this.aircraft.add(rudder);
@@ -1092,12 +1174,19 @@ export class A320Scene {
       });
       this.mainGearAssemblies.push({ group: gear, side, axle });
 
+      const baySpan = Math.min(A320_MAIN_GEAR_TRACK_M / 2 - 0.35, A320_WING_STATIONS[A320_WING_STATIONS.length - 1].span);
+      const baySurface = surfacePointAtSpan(A320_WING_STATIONS, 3.65);
       const door = new THREE.Group();
-      door.name = `${side < 0 ? "Left" : "Right"} main gear bay door`;
-      door.position.set(side * (A320_MAIN_GEAR_TRACK_M / 2 - 0.35), -1.91, -1.995);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 1.78), white);
+      door.name = `${side < 0 ? "Left" : "Right"} flush main-gear bay panel`;
+      door.position.set(
+        side * 3.65,
+        baySurface.baseY + airfoilLowerSurfaceOffset(0.46, baySurface.chord, 0.115) - 0.018,
+        baySurface.leadingZ + 0.08
+      );
+      const panel = new THREE.Mesh(createRoundedAccessPanelGeometry(0.86, 1.78, 0.025, 0.13), white);
       panel.position.z = 0.89;
       panel.castShadow = true;
+      panel.receiveShadow = true;
       door.add(panel);
       this.aircraft.add(door);
       this.mainGearDoors.push({ group: door, side });
@@ -1143,16 +1232,20 @@ export class A320Scene {
     this.noseGearAssembly = noseGear;
     this.noseGearAxleAssembly = noseAxle;
 
-    // Nose-gear bay doors hinge open for extension and close flush for flight.
-    const noseDoor = new THREE.Group();
-    noseDoor.position.set(0, -1.94, -14.39);
-    const noseDoorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.055, 1.55), white);
-    noseDoorPanel.position.z = 0.775;
-    noseDoorPanel.castShadow = true;
-    noseDoor.add(noseDoorPanel);
-    this.aircraft.add(noseDoor);
-    this.noseGearDoors.push(noseDoor);
-    this.collisionMeshes.push(noseDoorPanel);
+    // Two belly doors follow the rounded fuselage underside and pivot away
+    // from the nose-leg bay without a floating rectangular slab.
+    for (const side of [-1, 1]) {
+      const noseDoor = new THREE.Group();
+      noseDoor.name = `${side < 0 ? "Left" : "Right"} flush nose-gear bay door`;
+      noseDoor.position.set(side * 0.20, -1.705, -14.55);
+      const panel = new THREE.Mesh(createRoundedAccessPanelGeometry(0.38, 1.48, 0.023, 0.09), white);
+      panel.position.z = 0.74;
+      panel.castShadow = true;
+      noseDoor.add(panel);
+      this.aircraft.add(noseDoor);
+      this.noseGearDoors.push(noseDoor);
+      this.collisionMeshes.push(panel);
+    }
 
     // Wing and fuselage access details: windows, door outlines and static ports.
     const passengerWindowGeometry = new THREE.SphereGeometry(1, 16, 12);
@@ -1166,17 +1259,26 @@ export class A320Scene {
       for (let index = 0; index < 25; index++) {
         const z = -5.55 + index * 0.80;
         const aftTaper = z > 11.1;
-        windowDummy.position.set(side * (aftTaper ? 1.78 : 1.89), aftTaper ? 0.35 : 0.38, z);
-        windowDummy.scale.set(0.038, 0.105, 0.15);
+        windowDummy.position.set(side * (aftTaper ? 1.78 : 1.944), aftTaper ? 0.22 : 0.30, z);
+        windowDummy.scale.set(0.026, 0.085, 0.125);
         windowDummy.updateMatrix();
         passengerWindows.setMatrixAt(windowIndex++, windowDummy.matrix);
       }
-      const doorOutline = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.45, 0.92), metal);
-      doorOutline.position.set(side * 1.92, 0.12, -7.55);
-      this.aircraft.add(doorOutline);
-      const rearDoorOutline = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.45, 0.92), metal);
-      rearDoorOutline.position.set(side * 1.76, 0.12, 13.15);
-      this.aircraft.add(rearDoorOutline);
+      const addFuselageDoorOutline = (zCentre: number, halfLength: number, halfAngle: number, label: string): void => {
+        const centreAngle = side > 0 ? 0 : Math.PI;
+        const points = [
+          fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, zCentre - halfLength, centreAngle - halfAngle, 1.006),
+          fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, zCentre - halfLength, centreAngle + halfAngle, 1.006),
+          fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, zCentre + halfLength, centreAngle + halfAngle, 1.006),
+          fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, zCentre + halfLength, centreAngle - halfAngle, 1.006)
+        ];
+        const curve = new THREE.CatmullRomCurve3(points, true, "centripetal", 0.25);
+        const outline = new THREE.Mesh(new THREE.TubeGeometry(curve, 56, 0.012, 6, true), metal);
+        outline.name = `${side < 0 ? "Left" : "Right"} ${label} door seam`;
+        this.aircraft.add(outline);
+      };
+      addFuselageDoorOutline(-7.45, 0.68, 0.20, "forward passenger");
+      addFuselageDoorOutline(13.1, 0.64, 0.18, "aft service");
       const staticPort = new THREE.Mesh(new THREE.CircleGeometry(0.045, 12), darkBlue);
       staticPort.position.set(side * 1.956, 0.15, -2.5);
       staticPort.rotation.y = side * Math.PI / 2;
@@ -1190,7 +1292,7 @@ export class A320Scene {
     // loft and exact radial boundaries as the cutout above. It is offset only
     // 3 mm from the skin, with tubular curved frames closing the perimeter.
     const windscreenGlass = new THREE.Mesh(
-      createFuselagePatchGeometry(A320_FUSELAGE_STATIONS, cockpitWindshieldCutout, 28, 2, 1.002),
+      createFuselagePatchGeometry(A320_FUSELAGE_STATIONS, cockpitWindshieldCutout, 64, 12, 1.004),
       glass
     );
     windscreenGlass.name = "Curved A320neo flight-deck windscreen";
@@ -1202,7 +1304,7 @@ export class A320Scene {
       color: 0x1c2c35, metalness: 0.42, roughness: 0.34
     });
     const windscreenPoint = (z: number, angle: number): THREE.Vector3 =>
-      fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, z, angle, 1.012);
+      fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, z, angle, 1.010);
     const zMin = cockpitWindshieldCutout.zMin;
     const zMid = (cockpitWindshieldCutout.zMin + cockpitWindshieldCutout.zMax) * 0.5;
     const zMax = cockpitWindshieldCutout.zMax;
@@ -1217,7 +1319,7 @@ export class A320Scene {
         windscreenPoint(zMid, angle),
         windscreenPoint(zMax, angle)
       ]);
-      const post = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.036, 8, false), mullion);
+      const post = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.032, 8, false), mullion);
       post.name = `Curved windshield mullion ${postIndex + 1}`;
       this.aircraft.add(post);
     }
@@ -1230,7 +1332,7 @@ export class A320Scene {
         railPoints.push(windscreenPoint(z, angle));
       }
       const railCurve = new THREE.CatmullRomCurve3(railPoints);
-      const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 32, 0.042, 8, false), mullion);
+      const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 64, 0.034, 8, false), mullion);
       rail.name = `Curved windshield ${name} rail`;
       this.aircraft.add(rail);
     }
