@@ -61,19 +61,22 @@ try {
 
   let engineStarted = false;
   try {
-    await page.evaluate(() => {
-      document.querySelector('[data-open="systems"]')?.click();
-      document.querySelector("#engine-start")?.click();
-      const slider = document.querySelector("#thrust-slider");
-      if (slider) {
-        slider.value = "82";
-        slider.dispatchEvent(new Event("input", { bubbles: true }));
-      }
+    await page.locator('[data-open="systems"]').first().click({ timeout: 5000 });
+    await page.locator("#engine-start").waitFor({ state: "visible", timeout: 5000 });
+    await page.locator("#engine-start").click({ timeout: 5000 });
+    await page.locator("#thrust-slider").evaluate(element => {
+      const slider = element;
+      slider.value = "82";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await page.waitForTimeout(5500);
+    await page.waitForFunction(() => {
+      const n1 = Number.parseFloat(document.querySelector("#hud-n1")?.textContent ?? "0");
+      const n2 = Number.parseFloat(document.querySelector("#hud-n2")?.textContent ?? "0");
+      return n1 > 25 && n2 > 65;
+    }, { timeout: 12000 });
     engineStarted = true;
   } catch (error) {
-    console.log("Visual QA: engine control attempt did not complete:", String(error));
+    console.log("Visual QA: engine start/spool did not complete:", String(error));
   }
 
   // Capture a clean airframe render. These styles are injected only into this
