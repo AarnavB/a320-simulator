@@ -1685,11 +1685,22 @@ export class A320Scene {
         const perimeter = shape.getPoints(10).slice(0, -1).map(point =>
           fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, point.x, point.y, 1.007)
         );
-        const outline = new THREE.LineLoop(
-          new THREE.BufferGeometry().setFromPoints(perimeter),
-          new THREE.LineBasicMaterial({ color: 0x303b42, transparent: true, opacity: 0.88 })
+        // A line-loop is one screen pixel wide and vanishes at distance.
+        // Build a thin tubular seam from explicit straight segments instead of
+        // Catmull-Rom interpolation, which would bow the rectangular door rails.
+        const perimeterPath = new THREE.CurvePath<THREE.Vector3>();
+        for (let index = 0; index < perimeter.length; index++) {
+          perimeterPath.add(new THREE.LineCurve3(
+            perimeter[index],
+            perimeter[(index + 1) % perimeter.length]
+          ));
+        }
+        const outline = new THREE.Mesh(
+          new THREE.TubeGeometry(perimeterPath, perimeter.length * 3, 0.009, 6, false),
+          new THREE.MeshStandardMaterial({ color: 0x303b42, roughness: 0.62, metalness: 0.18 })
         );
         outline.name = `${side < 0 ? "Left" : "Right"} ${label} tall rounded-rectangle seam`;
+        outline.castShadow = false;
         this.aircraft.add(outline);
 
         if (label.includes("passenger")) {
