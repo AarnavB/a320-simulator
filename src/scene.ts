@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { AfterimagePass } from "three/addons/postprocessing/AfterimagePass.js";
 import { WORLD_AIRPORTS, WORLD_RUNWAYS, type Airport } from "./airports";
 import {
   clamp, deterministicNoise, lerp, smoothstep, worldPositionForAirport,
@@ -27,10 +30,13 @@ import {
   createControlPanelGeometry,
   createFuselageGeometry,
   createFuselagePatchGeometry,
+  createRoundedAccessPanelGeometry,
   fuselageSurfacePointAt,
   createLiftingSurfaceGeometry,
   createVerticalControlPanelGeometry,
   createVerticalFinGeometry,
+  airfoilUpperSurfaceOffset,
+  airfoilLowerSurfaceOffset,
   surfacePointAtSpan
 } from "./aircraft-geometry";
 
@@ -41,6 +47,14 @@ type ActionHandler = (action: string) => void;
 const sharedWorldGeometries = new Map<string, THREE.BufferGeometry>();
 const sharedWorldMaterials = new Map<string, THREE.Material>();
 const sharedWorldTextures = new Map<string, THREE.Texture>();
+
+interface ExhaustTrail {
+  points: THREE.Points;
+  positions: Float32Array;
+  sizes: Float32Array;
+  alphas: Float32Array;
+  seed: number;
+}
 
 function sharedGeometry<T extends THREE.BufferGeometry>(key: string, factory: () => T): T {
   let geometry = sharedWorldGeometries.get(key);
@@ -322,6 +336,8 @@ export class A320Scene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(56, 1, 0.1, 52000);
   readonly renderer: THREE.WebGLRenderer;
+  private composer?: EffectComposer;
+  private motionBlurPass?: AfterimagePass;
   private readonly highQuality: boolean;
   private readonly lowPowerDevice: boolean;
   private visibleTileLimit: number;
@@ -392,6 +408,7 @@ export class A320Scene {
   private readonly screenCanvases: Array<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; kind: string }> = [];
   private readonly engineGlow: THREE.Mesh[] = [];
   private readonly engineFans: THREE.Group[] = [];
+  private readonly exhaustTrails: ExhaustTrail[] = [];
   private readonly wheelMeshes: THREE.Mesh[] = [];
   private readonly movingSurfaces: Array<{
     group: THREE.Group;
@@ -417,8 +434,6 @@ export class A320Scene {
   private cockpitGearLever?: THREE.Mesh;
   private cockpitParkingBrakeLever?: THREE.Mesh;
   private readonly collisionMeshes: THREE.Mesh[] = [];
-  private readonly smoke: THREE.Points;
-  private smokePositions: Float32Array;
   private actionHandler?: ActionHandler;
   private origin?: Airport;
   private worldOriginX = 0;
@@ -469,6 +484,12 @@ export class A320Scene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
+    if (this.highQuality) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.motionBlurPass = new AfterimagePass(0.0);
+      this.composer.addPass(this.motionBlurPass);
+    }
 
     try {
       this.terrainWorker = new Worker(new URL("./terrain-worker.ts", import.meta.url), { type: "module" });
@@ -645,19 +666,7 @@ export class A320Scene {
     this.scene.add(this.terrainLayer, this.airportLayer, this.effectLayer);
     this.buildAircraft();
     this.scene.add(this.aircraft);
-
-    // Render directly through the physical perspective camera. Screen-space
-    // reflections, synthetic motion blur and anamorphic lens warping produced
-    // banding and stretched edges rather than improving the world image.
-    this.smokePositions = new Float32Array(48 * 3);
-    const smokeGeometry = new THREE.BufferGeometry();
-    smokeGeometry.setAttribute("position", new THREE.BufferAttribute(this.smokePositions, 3));
-    this.smoke = new THREE.Points(smokeGeometry, new THREE.PointsMaterial({
-      color: 0x9aa5a8, size: 0.9, transparent: true, opacity: 0.18,
-      depthWrite: false, blending: THREE.AdditiveBlending
-    }));
-    this.smoke.visible = false;
-    this.effectLayer.add(this.smoke);
+    this.buildExhaustEffects();
 
     // GPU-updated rain streaks and snow flakes are simulated around the active camera.
     const rainCount = this.highQuality ? 180 : 90;
@@ -712,15 +721,25 @@ export class A320Scene {
 
   private buildAircraft(): void {
     const maps = proceduralMaps();
+    for (const texture of [maps.roughness, maps.normal, maps.ao]) {
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    }
     const skin = new THREE.MeshPhysicalMaterial({
-      color: 0xe8edf0, metalness: 0.18, roughness: 0.34,
-      roughnessMap: maps.roughness, normalMap: maps.normal, normalScale: new THREE.Vector2(0.12, 0.12),
-      aoMap: maps.ao, aoMapIntensity: 0.42, clearcoat: 0.72, clearcoatRoughness: 0.24
+      color: 0xe8edf0, metalness: 0.08, roughness: 0.31,
+      roughnessMap: maps.roughness, normalMap: maps.normal, normalScale: new THREE.Vector2(0.035, 0.035),
+      aoMap: maps.ao, aoMapIntensity: 0.22, clearcoat: 0.74, clearcoatRoughness: 0.25,
+      envMapIntensity: 0.72
     });
-    const white = new THREE.MeshPhysicalMaterial({ color: 0xf1f3f4, roughness: 0.34, metalness: 0.12, clearcoat: 0.55 });
+    const white = new THREE.MeshPhysicalMaterial({
+      color: 0xf5f6f6, metalness: 0.08, roughness: 0.32,
+      roughnessMap: maps.roughness, normalMap: maps.normal, normalScale: new THREE.Vector2(0.025, 0.025),
+      aoMap: maps.ao, aoMapIntensity: 0.18, clearcoat: 0.66, clearcoatRoughness: 0.28,
+      envMapIntensity: 0.68
+    });
     const darkBlue = new THREE.MeshStandardMaterial({ color: 0x123f65, roughness: 0.36, metalness: 0.28 });
     const navy = new THREE.MeshStandardMaterial({ color: 0x07345b, metalness: 0.25, roughness: 0.38 });
-    const cyan = new THREE.MeshStandardMaterial({ color: 0x00a6c8, metalness: 0.18, roughness: 0.35 });
     const glass = new THREE.MeshPhysicalMaterial({
       color: 0x102b3a, metalness: 0.12, roughness: 0.075,
       transparent: true, opacity: 0.88, transmission: 0.12, clearcoat: 1,
@@ -728,17 +747,25 @@ export class A320Scene {
     });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x101317, roughness: 0.96 });
     const metal = new THREE.MeshStandardMaterial({ color: 0x8e9aa2, metalness: 0.82, roughness: 0.24 });
-    const controlSkin = new THREE.MeshPhysicalMaterial({ color: 0xdfe5e8, roughness: 0.42, metalness: 0.16, clearcoat: 0.34, side: THREE.DoubleSide });
+    const controlSkin = new THREE.MeshPhysicalMaterial({
+      color: 0xe5e9eb, roughness: 0.34, metalness: 0.09,
+      roughnessMap: maps.roughness, normalMap: maps.normal,
+      normalScale: new THREE.Vector2(0.018, 0.018),
+      clearcoat: 0.46, clearcoatRoughness: 0.3,
+      side: THREE.DoubleSide
+    });
 
     // Main body is a single multi-station loft at the 37.57 m A320neo length.
     const cockpitWindshieldCutout = {
-      zMin: -15.45,
-      zMax: -14.95,
-      angleMin: 4 * Math.PI / 64,
-      angleMax: 30 * Math.PI / 32
+      // Wide forward flight-deck aperture: from the sloped radome shoulder to
+      // the roof line, spanning both captain/FO panes and the centre mullions.
+      zMin: -16.72,
+      zMax: -15.18,
+      angleMin: Math.PI * 0.285,
+      angleMax: Math.PI * 0.715
     };
     const fuselage = new THREE.Mesh(
-      createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, cockpitWindshieldCutout),
+      createFuselageGeometry(A320_FUSELAGE_STATIONS, 96, cockpitWindshieldCutout, 10),
       skin
     );
     fuselage.name = "Watertight A320neo fuselage loft";
@@ -760,7 +787,7 @@ export class A320Scene {
     horizontalStabilizer.name = "Trimmable horizontal stabilizer assembly";
     horizontalStabilizer.position.set(0, 1.10, 12.20);
     for (const side of [-1, 1] as const) {
-      const wing = new THREE.Mesh(createLiftingSurfaceGeometry(A320_WING_STATIONS, side, 0.12, 5, 28), skin);
+      const wing = new THREE.Mesh(createLiftingSurfaceGeometry(A320_WING_STATIONS, side, 0.115, 16, 48), skin);
       wing.name = side < 0 ? "Left tapered wing airfoil" : "Right tapered wing airfoil";
       wing.castShadow = true;
       wing.receiveShadow = true;
@@ -778,7 +805,9 @@ export class A320Scene {
         white
       );
       winglet.position.set(side * 17.72, 0.95, 0.0);
-      winglet.rotation.z = side * 0.075;
+      // Both winglets cant outward. The former same-sign cant inverted the
+      // direction on one side and made the pair look asymmetric.
+      winglet.rotation.z = -side * THREE.MathUtils.degToRad(8);
       winglet.castShadow = true;
       winglet.receiveShadow = true;
       this.aircraft.add(winglet);
@@ -795,7 +824,11 @@ export class A320Scene {
         const base = surfacePointAtSpan(A320_WING_STATIONS, centre);
         const panel = new THREE.Group();
         panel.name = `${side < 0 ? "Left" : "Right"} slat ${index + 1}`;
-        panel.position.set(side * centre, base.baseY + 0.08, base.leadingZ - 0.22);
+        panel.position.set(
+          side * centre,
+          base.baseY + airfoilUpperSurfaceOffset(0.045, base.chord, 0.115) + 0.018,
+          base.leadingZ - 0.18
+        );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
           createControlPanelGeometry(range[1] - range[0], inner.chord * 0.15, outer.chord * 0.15, 0.07),
@@ -817,7 +850,11 @@ export class A320Scene {
         const hinge = 0.69;
         const panel = new THREE.Group();
         panel.name = `${side < 0 ? "Left" : "Right"} Fowler flap ${index + 1}`;
-        panel.position.set(side * centre, base.baseY - 0.01, base.leadingZ + base.chord * hinge);
+        panel.position.set(
+          side * centre,
+          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.018,
+          base.leadingZ + base.chord * hinge
+        );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
           createControlPanelGeometry(
@@ -846,7 +883,11 @@ export class A320Scene {
         const hinge = 0.72;
         const panel = new THREE.Group();
         panel.name = `${side < 0 ? "Left" : "Right"} aileron`;
-        panel.position.set(side * centre, base.baseY + 0.005, base.leadingZ + base.chord * hinge);
+        panel.position.set(
+          side * centre,
+          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.014,
+          base.leadingZ + base.chord * hinge
+        );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
           createControlPanelGeometry(range[1] - range[0], inner.chord * (1 - hinge), outer.chord * (1 - hinge), 0.075),
@@ -871,7 +912,11 @@ export class A320Scene {
         const hinge = 0.39;
         const panel = new THREE.Group();
         panel.name = `${side < 0 ? "Left" : "Right"} spoiler ${index + 1}`;
-        panel.position.set(side * centre, base.baseY + 0.12, base.leadingZ + base.chord * hinge);
+        panel.position.set(
+          side * centre,
+          base.baseY + airfoilUpperSurfaceOffset(hinge, base.chord, 0.115) + 0.028,
+          base.leadingZ + base.chord * hinge
+        );
         panel.scale.x = side;
         const mesh = new THREE.Mesh(
           createControlPanelGeometry(to - from, inner.chord * 0.18, outer.chord * 0.18, 0.065),
@@ -885,7 +930,7 @@ export class A320Scene {
       });
 
       // Horizontal stabilizer/elevator sections.
-      const tail = new THREE.Mesh(createLiftingSurfaceGeometry(A320_TAILPLANE_STATIONS, side, 0.10, 4, 22), white);
+      const tail = new THREE.Mesh(createLiftingSurfaceGeometry(A320_TAILPLANE_STATIONS, side, 0.10, 10, 36), white);
       tail.name = side < 0 ? "Left horizontal stabilizer" : "Right horizontal stabilizer";
       tail.castShadow = true;
       tail.receiveShadow = true;
@@ -3173,7 +3218,7 @@ export class A320Scene {
     const gearExtension = state.gearExtension;
     const gearDoorsOpen = state.gearDoorsOpen;
     const oleoCompression = state.onGround ? state.gearCompressionM : 0;
-    const flapDegrees = [0, 10, 20, 40];
+    const flapDegrees = [0, 10, 20, 35];
     const flapExtension = [0, 0.34, 0.68, 1][controls.flaps];
     const flapAngle = THREE.MathUtils.degToRad(flapDegrees[controls.flaps]);
 
@@ -3185,12 +3230,12 @@ export class A320Scene {
       switch (surface.kind) {
         case "flap":
           targetX = flapAngle;
-          targetZ += flapExtension * 0.14;
+          targetZ += flapExtension * 0.42;
           break;
         case "slat":
           targetX = flapExtension > 0 ? THREE.MathUtils.degToRad(7 + flapExtension * 9) : 0;
-          targetZ -= flapExtension * 0.24;
-          targetVertical -= flapExtension * 0.055;
+          targetZ -= flapExtension * 0.20;
+          targetVertical += flapExtension * 0.035;
           break;
         case "aileron":
           targetX = -surface.side * controls.roll * THREE.MathUtils.degToRad(18) +
