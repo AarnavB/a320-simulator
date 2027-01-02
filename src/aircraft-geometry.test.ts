@@ -200,13 +200,13 @@ describe("parametric A320neo airframe geometry", () => {
     expect(rudder.boundingBox!.max.z).toBeGreaterThan(rudder.boundingBox!.min.z);
   });
 
-  it("leaves a genuine windshield aperture in the fuselage loft", () => {
-    const solid = createFuselageGeometry(A320_FUSELAGE_STATIONS, 64);
-    const glazed = createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, {
-      zMin: -15.45, zMax: -14.95, angleMin: 4 * Math.PI / 64, angleMax: 30 * Math.PI / 32
-    });
+  it("cuts a complete cockpit windshield aperture through the forward pressure shell", () => {
+    const cutout = { zMin: -16.76, zMax: -15.14, angleMin: 0.13, angleMax: 3.01 };
+    const solid = createFuselageGeometry(A320_FUSELAGE_STATIONS, 128, undefined, 16);
+    const glazed = createFuselageGeometry(A320_FUSELAGE_STATIONS, 128, cutout, 16);
     expectFiniteGeometry(glazed);
     expect(glazed.index!.count).toBeLessThan(solid.index!.count);
+    expect(solid.index!.count - glazed.index!.count).toBeGreaterThan(1500);
     expect(glazed.boundingBox!.min.z).toBeCloseTo(solid.boundingBox!.min.z, 2);
     expect(glazed.boundingBox!.max.z).toBeCloseTo(solid.boundingBox!.max.z, 2);
   });

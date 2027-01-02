@@ -816,10 +816,10 @@ export class A320Scene {
     const darkBlue = new THREE.MeshStandardMaterial({ color: 0x123f65, roughness: 0.36, metalness: 0.28 });
     const navy = new THREE.MeshStandardMaterial({ color: 0x07345b, metalness: 0.25, roughness: 0.38 });
     const glass = new THREE.MeshPhysicalMaterial({
-      color: 0x183746, metalness: 0.08, roughness: 0.12,
-      transparent: false, opacity: 1, transmission: 0.0,
-      reflectivity: 0.82, clearcoat: 1, clearcoatRoughness: 0.08,
-      side: THREE.DoubleSide
+      color: 0x536f7c, metalness: 0.025, roughness: 0.18,
+      transparent: true, opacity: 0.76, transmission: 0.0,
+      reflectivity: 0.90, clearcoat: 0.86, clearcoatRoughness: 0.14,
+      side: THREE.DoubleSide, depthWrite: false
     });
     const cockpitGasket = new THREE.MeshStandardMaterial({
       color: 0x080e12, roughness: 0.74, metalness: 0.02,
@@ -838,11 +838,16 @@ export class A320Scene {
       color: 0x879197, roughness: 0.68, metalness: 0.12
     });
 
-    // Main body is a single multi-station loft at the 37.57 m A320neo length.
-    // Keep the forward fuselage pressure shell continuous. The six cockpit
-    // glazing panels are separate inset meshes fitted to this uncut loft below.
+    // The cockpit windshield is cut through the forward pressure shell.
+    // Each of the six curved panes is fitted into this aperture below.
+    const cockpitWindshieldCutout = {
+      zMin: -16.76,
+      zMax: -15.14,
+      angleMin: 0.13,
+      angleMax: 3.01
+    };
     const fuselage = new THREE.Mesh(
-      createFuselageGeometry(A320_FUSELAGE_STATIONS, 96, undefined, 12),
+      createFuselageGeometry(A320_FUSELAGE_STATIONS, 128, cockpitWindshieldCutout, 16),
       skin
     );
     fuselage.name = "Watertight A320neo fuselage loft";
@@ -1816,6 +1821,25 @@ export class A320Scene {
       pane.castShadow = false;
       pane.renderOrder = 6;
       this.aircraft.add(pane);
+    }
+
+    // Slim centre posts and inter-pane mullions follow the cockpit shell.
+    const windscreenFrame = new THREE.MeshStandardMaterial({
+      color: 0x17232a, metalness: 0.35, roughness: 0.42
+    });
+    for (const angle of [0.975, 1.575, 2.145]) {
+      const points: THREE.Vector3[] = [];
+      for (let sample = 0; sample <= 16; sample++) {
+        const z = THREE.MathUtils.lerp(-16.69, -15.51, sample / 16);
+        points.push(fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, z, angle, 1.013));
+      }
+      const mullion = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 32, 0.014, 8, false),
+        windscreenFrame
+      );
+      mullion.name = "Cockpit windshield vertical mullion";
+      mullion.castShadow = false;
+      this.aircraft.add(mullion);
     }
 
     // Flush anti-collision lenses replace the old floating point-light beacon.
