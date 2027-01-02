@@ -10,7 +10,10 @@ import {
   createFuselagePatchGeometry,
   createLiftingSurfaceGeometry,
   createVerticalControlPanelGeometry,
-  createVerticalFinGeometry
+  createVerticalFinGeometry,
+  airfoilUpperSurfaceOffset,
+  createRoundedAccessPanelGeometry,
+  surfacePointAtSpan
 } from "./aircraft-geometry";
 
 function expectFiniteGeometry(geometry: THREE.BufferGeometry): void {
@@ -76,6 +79,29 @@ describe("parametric A320neo airframe geometry", () => {
     expectFiniteGeometry(geometry);
     expect(geometry.boundingBox!.max.y).toBeCloseTo(8.86, 2);
     expect(geometry.boundingBox!.max.y).toBeGreaterThan(8.7);
+  });
+
+  it("uses continuous spline station interpolation instead of angular chordwise kinks", () => {
+    const station = 8.5;
+    const epsilon = 0.001;
+    const before = surfacePointAtSpan(A320_WING_STATIONS, station - epsilon);
+    const at = surfacePointAtSpan(A320_WING_STATIONS, station);
+    const after = surfacePointAtSpan(A320_WING_STATIONS, station + epsilon);
+    const leftSweepSlope = (at.leadingZ - before.leadingZ) / epsilon;
+    const rightSweepSlope = (after.leadingZ - at.leadingZ) / epsilon;
+    expect(Math.abs(leftSweepSlope - rightSweepSlope)).toBeLessThan(0.02);
+    expect(airfoilUpperSurfaceOffset(0.7, 3.5)).toBeGreaterThan(0);
+  });
+
+  it("creates rounded hard-surface access panels and maps structural surfaces for PBR", () => {
+    const door = createRoundedAccessPanelGeometry(0.86, 1.78, 0.026, 0.12);
+    const wing = createLiftingSurfaceGeometry(A320_WING_STATIONS, 1, 0.12, 16, 40);
+    const fuselage = createFuselageGeometry(A320_FUSELAGE_STATIONS, 64, undefined, 8);
+    expectFiniteGeometry(door);
+    expect(door.getAttribute("uv")).not.toBeNull();
+    expect(wing.getAttribute("uv")).not.toBeNull();
+    expect(wing.getAttribute("uv2")).not.toBeNull();
+    expect(fuselage.getAttribute("uv")).not.toBeNull();
   });
 
   it("creates fully indexed horizontal-tail and articulated control-panel meshes", () => {

@@ -57,12 +57,12 @@ export const A320_FUSELAGE_STATIONS: FuselageStation[] = [
 
 export const A320_WING_STATIONS: LiftingSurfaceStation[] = [
   { span: 1.85, chord: 6.15, leadingZ: -5.35, baseY: -0.28 },
-  { span: 3.2, chord: 5.82, leadingZ: -5.05, baseY: -0.18 },
-  { span: 5.5, chord: 5.18, leadingZ: -4.45, baseY: -0.04 },
-  { span: 8.5, chord: 4.34, leadingZ: -3.55, baseY: 0.18 },
-  { span: 11.7, chord: 3.42, leadingZ: -2.35, baseY: 0.42 },
-  { span: 14.6, chord: 2.38, leadingZ: -0.95, baseY: 0.70 },
-  { span: 17.9, chord: 1.42, leadingZ: 0.20, baseY: 1.00 }
+  { span: 3.2, chord: 5.82, leadingZ: -4.66, baseY: -0.18 },
+  { span: 5.5, chord: 5.18, leadingZ: -3.49, baseY: -0.04 },
+  { span: 8.5, chord: 4.34, leadingZ: -1.97, baseY: 0.18 },
+  { span: 11.7, chord: 3.42, leadingZ: -0.34, baseY: 0.42 },
+  { span: 14.6, chord: 2.38, leadingZ: 1.14, baseY: 0.70 },
+  { span: 17.9, chord: 1.42, leadingZ: 2.82, baseY: 1.00 }
 ];
 
 export const A320_TAILPLANE_STATIONS: LiftingSurfaceStation[] = [
