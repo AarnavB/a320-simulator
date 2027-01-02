@@ -555,10 +555,10 @@ export class A320Scene {
       powerPreference: "high-performance"
     });
     this.renderer.setPixelRatio(this.currentPixelRatio);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.visualQaMode;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    if (this.highQuality) {
+    if (this.highQuality && !this.visualQaMode) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.motionBlurPass = new AfterimagePass(0.0);
@@ -730,6 +730,7 @@ export class A320Scene {
     this.cloudLayer.scale.setScalar(449000);
     this.cloudLayer.renderOrder = 1;
     this.cloudLayer.frustumCulled = false;
+    this.cloudLayer.visible = !this.visualQaMode;
     this.scene.add(this.cloudLayer);
 
     this.environmentSky = sky.clone();
