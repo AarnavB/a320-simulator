@@ -42,7 +42,7 @@ try {
   });
 
   const page = await browser.newPage({
-    viewport: { width: 1600, height: 1000 },
+    viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 1
   });
   const pageErrors = [];
@@ -59,11 +59,13 @@ try {
   await page.waitForTimeout(4000);
   console.log("Visual QA: page loaded; testing engine controls");
 
+  // Start the engines with bounded UI actions. A failed engine start must
+  // not block static aircraft capture.
   let engineStarted = false;
   try {
-    await page.locator('[data-open="systems"]').first().click({ timeout: 5000 });
-    await page.locator("#engine-start").waitFor({ state: "visible", timeout: 5000 });
-    await page.locator("#engine-start").click({ timeout: 5000 });
+    await page.locator('[data-open="systems"]').first().click({ timeout: 4000 });
+    await page.locator("#engine-start").waitFor({ state: "visible", timeout: 4000 });
+    await page.locator("#engine-start").click({ timeout: 4000 });
     await page.locator("#thrust-slider").evaluate(element => {
       const slider = element;
       slider.value = "82";
@@ -73,14 +75,12 @@ try {
       const n1 = Number.parseFloat(document.querySelector("#hud-n1")?.textContent ?? "0");
       const n2 = Number.parseFloat(document.querySelector("#hud-n2")?.textContent ?? "0");
       return n1 > 25 && n2 > 65;
-    }, null, { timeout: 12000 });
+    }, null, { timeout: 7000 });
     engineStarted = true;
   } catch (error) {
-    console.log("Visual QA: engine start/spool did not complete:", String(error));
+    console.log("Visual QA: engine-on check unavailable; retaining static captures:", String(error));
   }
 
-  // Capture a clean airframe render. These styles are injected only into this
-  // QA browser page; they do not modify the simulator's runtime UI or source.
   await page.addStyleTag({ content: `
     .topbar, .hud-left, .hud-right, .quickbar, .drawer, .atc-panel,
     .flight-controls, .bottom-status, .vignette, .toast,
@@ -88,40 +88,31 @@ try {
     html, body, #app { background: #9aa5ac !important; }
   ` });
 
+  const canvas = page.locator("#sim-canvas");
   const capture = async (name) => {
     console.log("Visual QA: capturing", name);
-    await page.screenshot({
+    await canvas.screenshot({
       path: `${outputDir}/${name}`,
-      animations: "disabled",
-      timeout: 20000
+      timeout: 12000
     });
   };
 
-  await capture("01-chase.png");
+  // Front-quarter, broadside and elevated views of the aircraft canvas only.
+  await capture("01-front-quarter.png");
 
-  // External front-quarter view.
-  await page.mouse.move(800, 450);
+  await page.mouse.move(640, 400);
   await page.mouse.down();
-  await page.mouse.move(190, 370, { steps: 12 });
+  await page.mouse.move(845, 400, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(600);
-  await capture("02-front-quarter.png");
+  await page.waitForTimeout(250);
+  await capture("02-side-profile.png");
 
-  // Broadside profile view.
-  await page.mouse.move(800, 450);
+  await page.mouse.move(640, 400);
   await page.mouse.down();
-  await page.mouse.move(1028, 450, { steps: 10 });
+  await page.mouse.move(640, 330, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(600);
-  await capture("03-side-profile.png");
-
-  // Elevated wing and engine view.
-  await page.mouse.move(800, 450);
-  await page.mouse.down();
-  await page.mouse.move(800, 365, { steps: 8 });
-  await page.mouse.up();
-  await page.waitForTimeout(600);
-  await capture("04-elevated.png");
+  await page.waitForTimeout(250);
+  await capture("03-elevated.png");
 
   const diagnostics = await page.evaluate(() => {
     const canvas = document.querySelector("#sim-canvas");
@@ -141,10 +132,9 @@ try {
     pageErrors,
     consoleErrors: consoleErrors.slice(0, 25),
     screenshots: [
-      "01-chase.png",
-      "02-front-quarter.png",
-      "03-side-profile.png",
-      "04-elevated.png"
+      "01-front-quarter.png",
+      "02-side-profile.png",
+      "03-elevated.png"
     ]
   };
   console.log(JSON.stringify(result, null, 2));
