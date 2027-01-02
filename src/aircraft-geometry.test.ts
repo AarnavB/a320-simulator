@@ -122,6 +122,15 @@ describe("parametric A320neo airframe geometry", () => {
     expectFiniteGeometry(pane);
     expect(pane.boundingBox!.max.x).toBeGreaterThan(0);
     expect(pane.getAttribute("uv")).not.toBeNull();
+    const position = pane.getAttribute("position");
+    const paneRowAngularSpan = (row: number): number => {
+      const first = row * 13;
+      const last = first + 12;
+      const firstAngle = Math.atan2(position.getY(first), position.getX(first));
+      const lastAngle = Math.atan2(position.getY(last), position.getX(last));
+      return Math.abs(lastAngle - firstAngle);
+    };
+    expect(paneRowAngularSpan(0)).toBeLessThan(paneRowAngularSpan(10));
   });
 
   it("makes control panels conform exactly to the parent airfoil upper surface", () => {

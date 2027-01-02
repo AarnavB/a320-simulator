@@ -1618,8 +1618,13 @@ export class A320Scene {
         const perimeter = shape.getPoints(8).slice(0, -1).map(point =>
           fuselageSurfacePointAt(A320_FUSELAGE_STATIONS, point.x, point.y, 1.006)
         );
-        const curve = new THREE.CatmullRomCurve3(perimeter, true, "centripetal", 0.30);
-        const outline = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, 0.010, 6, true), metal);
+        // The perimeter already contains sampled quadratic corner arcs. A
+        // Catmull-Rom pass through it bows the long rails and makes the door
+        // appear oval; keep each sampled rail segment linear instead.
+        const outline = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(perimeter),
+          new THREE.LineBasicMaterial({ color: 0x303b42, transparent: true, opacity: 0.88 })
+        );
         outline.name = `${side < 0 ? "Left" : "Right"} ${label} rounded-rect door seam`;
         this.aircraft.add(outline);
       };
