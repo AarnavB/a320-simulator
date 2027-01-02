@@ -262,15 +262,17 @@ function proceduralMaps(): { normal: THREE.CanvasTexture; roughness: THREE.Canva
     const n1 = noise(x, y);
     const n2 = noise(x * 0.25, y * 0.25);
     const n3 = noise(x * 0.06, y * 0.06);
-    image.data[i] = 88 + n1 * 28;
-    image.data[i + 1] = 88 + n2 * 22;
-    image.data[i + 2] = 88 + n3 * 18;
+    // Aircraft paint is satin and visually smooth; keep procedural texture
+    // variation broad and subtle rather than a high-frequency speckle field.
+    image.data[i] = 208 + n1 * 14;
+    image.data[i + 1] = 208 + n2 * 12;
+    image.data[i + 2] = 208 + n3 * 10;
     image.data[i + 3] = 255;
-    normal.data[i] = 128 + (noise(x + 1, y) - noise(x - 1, y)) * 34;
-    normal.data[i + 1] = 128 + (noise(x, y + 1) - noise(x, y - 1)) * 34;
+    normal.data[i] = 128 + (noise(x + 1, y) - noise(x - 1, y)) * 8;
+    normal.data[i + 1] = 128 + (noise(x, y + 1) - noise(x, y - 1)) * 8;
     normal.data[i + 2] = 245;
     normal.data[i + 3] = 255;
-    const shade = 165 + n1 * 75 - n3 * 38;
+    const shade = 226 + n1 * 18 - n3 * 8;
     ao.data[i] = ao.data[i + 1] = ao.data[i + 2] = shade;
     ao.data[i + 3] = 255;
   }
@@ -785,16 +787,16 @@ export class A320Scene {
       texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     }
     const skin = new THREE.MeshPhysicalMaterial({
-      color: 0xe8edf0, metalness: 0.08, roughness: 0.31,
-      roughnessMap: maps.roughness, normalMap: maps.normal, normalScale: new THREE.Vector2(0.035, 0.035),
-      aoMap: maps.ao, aoMapIntensity: 0.22, clearcoat: 0.74, clearcoatRoughness: 0.25,
-      envMapIntensity: 0.72
+      color: 0xf2f3f1, metalness: 0.025, roughness: 0.43,
+      roughnessMap: maps.roughness, normalMap: maps.normal, normalScale: new THREE.Vector2(0.008, 0.008),
+      aoMap: maps.ao, aoMapIntensity: 0.07, clearcoat: 0.42, clearcoatRoughness: 0.36,
+      envMapIntensity: 0.62
     });
     const white = new THREE.MeshPhysicalMaterial({
-      color: 0xf5f6f6, metalness: 0.08, roughness: 0.32,
-      roughnessMap: maps.roughness, normalMap: maps.normal, normalScale: new THREE.Vector2(0.025, 0.025),
-      aoMap: maps.ao, aoMapIntensity: 0.18, clearcoat: 0.66, clearcoatRoughness: 0.28,
-      envMapIntensity: 0.68
+      color: 0xf7f7f5, metalness: 0.02, roughness: 0.40,
+      roughnessMap: maps.roughness, normalMap: maps.normal, normalScale: new THREE.Vector2(0.006, 0.006),
+      aoMap: maps.ao, aoMapIntensity: 0.06, clearcoat: 0.38, clearcoatRoughness: 0.38,
+      envMapIntensity: 0.58
     });
     const darkBlue = new THREE.MeshStandardMaterial({ color: 0x123f65, roughness: 0.36, metalness: 0.28 });
     const navy = new THREE.MeshStandardMaterial({ color: 0x07345b, metalness: 0.25, roughness: 0.38 });
@@ -811,10 +813,10 @@ export class A320Scene {
     const rubber = new THREE.MeshStandardMaterial({ color: 0x101317, roughness: 0.96 });
     const metal = new THREE.MeshStandardMaterial({ color: 0x8e9aa2, metalness: 0.82, roughness: 0.24 });
     const controlSkin = new THREE.MeshPhysicalMaterial({
-      color: 0xe5e9eb, roughness: 0.36, metalness: 0.06,
+      color: 0xf0f1ef, roughness: 0.41, metalness: 0.025,
       roughnessMap: maps.roughness, normalMap: maps.normal,
-      normalScale: new THREE.Vector2(0.015, 0.015),
-      clearcoat: 0.40, clearcoatRoughness: 0.32,
+      normalScale: new THREE.Vector2(0.006, 0.006),
+      clearcoat: 0.34, clearcoatRoughness: 0.38,
       side: THREE.DoubleSide
     });
     const controlSeam = new THREE.MeshStandardMaterial({
