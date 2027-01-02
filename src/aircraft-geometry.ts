@@ -307,7 +307,7 @@ export function fuselageSurfacePointAt(
   const station = interpolateFuselage(stations, z);
   return new THREE.Vector3(
     Math.cos(angle) * station.radiusX * surfaceScale,
-    station.centreY + Math.sin(angle) * station.radiusY * surfaceScale,
+    (station.centreY ?? 0) + Math.sin(angle) * station.radiusY * surfaceScale,
     z
   );
 }
