@@ -73,7 +73,7 @@ try {
       const n1 = Number.parseFloat(document.querySelector("#hud-n1")?.textContent ?? "0");
       const n2 = Number.parseFloat(document.querySelector("#hud-n2")?.textContent ?? "0");
       return n1 > 25 && n2 > 65;
-    }, { timeout: 12000 });
+    }, null, { timeout: 12000 });
     engineStarted = true;
   } catch (error) {
     console.log("Visual QA: engine start/spool did not complete:", String(error));
