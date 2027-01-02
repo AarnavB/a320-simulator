@@ -1083,7 +1083,7 @@ export class A320Scene {
     noseGear.add(noseAxle);
     for (const wheelSide of [-1, 1]) {
       const noseWheel = new THREE.Mesh(
-        new THREE.CylinderGeometry(A320_NOSE_TIRE_RADIUS_M, A320_NOSE_TIRE_RADIUS_M, 0.23352, 36),
+        new THREE.CylinderGeometry(A320_NOSE_TIRE_RADIUS_M, A320_NOSE_TIRE_RADIUS_M, 0.22352, 36),
         rubber
       );
       noseWheel.rotation.z = Math.PI / 2;
