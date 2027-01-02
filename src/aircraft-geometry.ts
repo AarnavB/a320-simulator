@@ -716,6 +716,18 @@ export function createRoundedAccessPanelGeometry(
     bevelThickness: thickness * 0.32, curveSegments: 12, steps: 1
   });
   geometry.rotateX(Math.PI / 2);
+  const positions = geometry.getAttribute("position");
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox!;
+  const extentX = Math.max(1e-6, bounds.max.x - bounds.min.x);
+  const extentZ = Math.max(1e-6, bounds.max.z - bounds.min.z);
+  const uvs = new Float32Array(positions.count * 2);
+  for (let index = 0; index < positions.count; index++) {
+    uvs[index * 2] = (positions.getX(index) - bounds.min.x) / extentX;
+    uvs[index * 2 + 1] = (positions.getZ(index) - bounds.min.z) / extentZ;
+  }
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setAttribute("uv2", new THREE.BufferAttribute(uvs.slice(), 2));
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
