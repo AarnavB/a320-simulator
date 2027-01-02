@@ -534,24 +534,27 @@ export class A320Scene {
   private disposed = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    this.visualQaMode = new URLSearchParams(window.location.search).get("visual-qa") === "1";
     const lowPowerDevice =
       window.matchMedia("(max-width: 760px)").matches ||
       (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
     this.lowPowerDevice = lowPowerDevice;
-    this.visualQaMode = new URLSearchParams(window.location.search).get("visual-qa") === "1";
     if (this.visualQaMode) {
       // Use a high sun for mesh inspection so a low-angle wing shadow cannot
       // be mistaken for a protruding dorsal panel or a fuselage seam defect.
       this.sunDirection.set(-0.25, 0.92, 0.29).normalize();
     }
-    this.highQuality = !lowPowerDevice && navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
+    this.highQuality = !this.visualQaMode && !lowPowerDevice &&
+      navigator.hardwareConcurrency >= 8 && window.matchMedia("(min-width: 1280px)").matches;
     this.baseVisibleTileLimit = this.highQuality ? 48 : 30;
     this.visibleTileLimit = this.baseVisibleTileLimit;
-    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, this.highQuality ? 1.0 : 0.85);
+    this.maxPixelRatio = this.visualQaMode
+      ? 0.75
+      : Math.min(window.devicePixelRatio || 1, this.highQuality ? 1.0 : 0.85);
     this.currentPixelRatio = Math.min(this.maxPixelRatio, 1.0);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !lowPowerDevice,
+      antialias: !lowPowerDevice && !this.visualQaMode,
       alpha: false,
       powerPreference: "high-performance"
     });
