@@ -363,6 +363,30 @@ function createWingPanelHingeSeamGeometry(
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 64, 0.0065, 6, false);
 }
 
+function addRotorBladeRow(
+  group: THREE.Group,
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  bladeCount: number,
+  axialOffset: number,
+  phaseOffset = 0
+): THREE.InstancedMesh {
+  const row = new THREE.InstancedMesh(geometry, material, bladeCount);
+  const bladePose = new THREE.Object3D();
+  for (let blade = 0; blade < bladeCount; blade++) {
+    bladePose.position.set(0, 0, 0);
+    bladePose.rotation.set(0, 0, blade / bladeCount * Math.PI * 2 + phaseOffset);
+    bladePose.updateMatrix();
+    row.setMatrixAt(blade, bladePose.matrix);
+  }
+  row.position.z = axialOffset;
+  row.castShadow = true;
+  row.receiveShadow = true;
+  row.instanceMatrix.needsUpdate = true;
+  group.add(row);
+  return row;
+}
+
 export class A320Scene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(56, 1, 0.1, 52000);
@@ -439,6 +463,7 @@ export class A320Scene {
   private readonly screenCanvases: Array<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; kind: string }> = [];
   private readonly engineGlow: THREE.Mesh[] = [];
   private readonly engineFans: THREE.Group[] = [];
+  private readonly engineFanBlurDiscs: THREE.Mesh[] = [];
   private readonly engineCoreFans: THREE.Group[] = [];
   private readonly engineFanRpm: number[] = [];
   private readonly exhaustTrails: ExhaustTrail[] = [];
@@ -1081,13 +1106,12 @@ export class A320Scene {
       acousticLip.position.z = -2.405;
       engine.add(acousticLip);
 
-      // First rotor: twenty-four swept, cambered 3-D titanium fan blades.
+      // Front fan: 18 broad swept blades in the LEAP-1A 78-inch fan envelope.
       const fanRotor = new THREE.Group();
-      fanRotor.name = "LEAP-1A front fan rotor";
+      fanRotor.name = "LEAP-1A 18-blade front fan rotor";
       fanRotor.position.z = -2.18;
       const fanDisk = new THREE.Mesh(new THREE.CircleGeometry(1.085, 96), fanCavity);
       fanDisk.rotation.y = Math.PI;
-      // Backing disc sits aft of the rotating blade faces.
       fanDisk.position.z = 0.205;
       fanRotor.add(fanDisk);
       const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.255, 0.54, 48, 2), fanTitanium);
@@ -1095,14 +1119,20 @@ export class A320Scene {
       spinner.position.z = -0.075;
       spinner.castShadow = true;
       fanRotor.add(spinner);
-      const fanBladeGeometry = createTurbofanFanBladeGeometry(0.22, 1.075, 0.285, 0.115, 0.16, 28, 16);
-      for (let bladeIndex = 0; bladeIndex < 24; bladeIndex++) {
-        const blade = new THREE.Mesh(fanBladeGeometry, fanTitanium);
-        blade.rotation.z = bladeIndex / 24 * Math.PI * 2;
-        blade.position.z = 0.085;
-        blade.castShadow = true;
-        fanRotor.add(blade);
-      }
+      const fanBladeGeometry = createTurbofanFanBladeGeometry(0.22, 1.075, 0.35, 0.18, 0.16, 28, 16);
+      addRotorBladeRow(fanRotor, fanBladeGeometry, fanTitanium, 18, 0.085);
+      const fanBlur = new THREE.Mesh(
+        new THREE.CircleGeometry(1.045, 96),
+        new THREE.MeshBasicMaterial({
+          color: 0x71808a, transparent: true, opacity: 0,
+          depthWrite: false, side: THREE.DoubleSide, toneMapped: false
+        })
+      );
+      fanBlur.rotation.y = Math.PI;
+      fanBlur.position.z = 0.062;
+      fanBlur.renderOrder = 3;
+      fanRotor.add(fanBlur);
+      this.engineFanBlurDiscs.push(fanBlur);
       engine.add(fanRotor);
       this.engineFans.push(fanRotor);
       this.engineFanRpm.push(0);
@@ -1114,23 +1144,23 @@ export class A320Scene {
       const guideRing = new THREE.Mesh(new THREE.TorusGeometry(0.83, 0.030, 10, 80), metal);
       outletGuide.add(guideRing);
       const guideBladeGeometry = createTurbofanFanBladeGeometry(0.24, 0.82, 0.14, 0.072, 0.14, 18, 10);
-      for (let vane = 0; vane < 28; vane++) {
-        const blade = new THREE.Mesh(guideBladeGeometry, hotSectionMetal);
-        blade.rotation.z = vane / 28 * Math.PI * 2 + 0.08;
-        blade.position.z = 0.02;
-        outletGuide.add(blade);
-      }
+      addRotorBladeRow(outletGuide, guideBladeGeometry, hotSectionMetal, 28, 0.02, 0.08);
       engine.add(outletGuide);
 
+      // Three rotating low-pressure compressor rows behind the fan.
       const compressorRotor = new THREE.Group();
-      compressorRotor.name = "LEAP-1A low-pressure compressor rotor";
+      compressorRotor.name = "LEAP-1A three-stage low-pressure compressor rotor";
       compressorRotor.position.z = -1.17;
-      const compressorBladeGeometry = createTurbofanFanBladeGeometry(0.16, 0.68, 0.17, 0.075, 0.13, 20, 12);
-      for (let bladeIndex = 0; bladeIndex < 26; bladeIndex++) {
-        const blade = new THREE.Mesh(compressorBladeGeometry, fanTitanium);
-        blade.rotation.z = bladeIndex / 26 * Math.PI * 2;
-        blade.position.z = 0.015;
-        compressorRotor.add(blade);
+      const compressorStages = [
+        { root: 0.17, tip: 0.68, rootChord: 0.18, tipChord: 0.082, blades: 26, offset: -0.15 },
+        { root: 0.16, tip: 0.61, rootChord: 0.16, tipChord: 0.074, blades: 24, offset: 0.00 },
+        { root: 0.14, tip: 0.54, rootChord: 0.145, tipChord: 0.068, blades: 22, offset: 0.15 }
+      ];
+      for (const stage of compressorStages) {
+        const stageGeometry = createTurbofanFanBladeGeometry(
+          stage.root, stage.tip, stage.rootChord, stage.tipChord, 0.13, 20, 12
+        );
+        addRotorBladeRow(compressorRotor, stageGeometry, fanTitanium, stage.blades, stage.offset);
       }
       engine.add(compressorRotor);
       this.engineCoreFans.push(compressorRotor);
@@ -1159,15 +1189,24 @@ export class A320Scene {
 
       // Hot-section turbine wheel, primary nozzle and tapered exhaust plug.
       const turbineRotor = new THREE.Group();
-      turbineRotor.name = "LEAP-1A low-pressure turbine rotor";
-      turbineRotor.position.z = 1.70;
+      turbineRotor.name = "LEAP-1A seven-row low-pressure turbine rotor";
+      turbineRotor.position.z = 1.55;
       const turbineRing = new THREE.Mesh(new THREE.TorusGeometry(0.59, 0.034, 10, 64), hotSectionMetal);
       turbineRotor.add(turbineRing);
-      const turbineBladeGeometry = createTurbofanFanBladeGeometry(0.12, 0.58, 0.15, 0.065, 0.18, 18, 10);
-      for (let bladeIndex = 0; bladeIndex < 32; bladeIndex++) {
-        const blade = new THREE.Mesh(turbineBladeGeometry, hotSectionMetal);
-        blade.rotation.z = bladeIndex / 32 * Math.PI * 2;
-        turbineRotor.add(blade);
+      const turbineStages = [
+        { root: 0.13, tip: 0.58, chord: 0.15, tipChord: 0.070, blades: 32, offset: -0.30 },
+        { root: 0.13, tip: 0.56, chord: 0.145, tipChord: 0.067, blades: 30, offset: -0.20 },
+        { root: 0.12, tip: 0.54, chord: 0.14, tipChord: 0.064, blades: 28, offset: -0.10 },
+        { root: 0.12, tip: 0.51, chord: 0.135, tipChord: 0.061, blades: 26, offset: 0.00 },
+        { root: 0.11, tip: 0.48, chord: 0.13, tipChord: 0.058, blades: 24, offset: 0.10 },
+        { root: 0.11, tip: 0.45, chord: 0.125, tipChord: 0.055, blades: 22, offset: 0.20 },
+        { root: 0.10, tip: 0.42, chord: 0.12, tipChord: 0.052, blades: 20, offset: 0.30 }
+      ];
+      for (const stage of turbineStages) {
+        const stageGeometry = createTurbofanFanBladeGeometry(
+          stage.root, stage.tip, stage.chord, stage.tipChord, 0.18, 18, 10
+        );
+        addRotorBladeRow(turbineRotor, stageGeometry, hotSectionMetal, stage.blades, stage.offset);
       }
       engine.add(turbineRotor);
       this.engineCoreFans.push(turbineRotor);
@@ -3712,6 +3751,12 @@ export class A320Scene {
     const n1Percent = THREE.MathUtils.clamp(state.engineN1, 0, 100);
     // Fan, low-pressure compressor and low-pressure turbine are on the same
     // N1 spool. Their speed follows N1 in rpm, with rotor inertia after FADEC.
+    for (const blurDisc of this.engineFanBlurDiscs) {
+      const blurMaterial = blurDisc.material as THREE.MeshBasicMaterial;
+      const blurAmount = THREE.MathUtils.smoothstep(n1Percent, 35, 88);
+      blurMaterial.opacity = blurAmount * 0.34;
+      blurDisc.visible = n1Percent > 32;
+    }
     for (let index = 0; index < this.engineFans.length; index++) {
       const fan = this.engineFans[index];
       this.engineFanRpm[index] = advanceFanSpoolRpm(this.engineFanRpm[index], n1Percent, step, 0.42);
