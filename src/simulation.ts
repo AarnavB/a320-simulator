@@ -846,8 +846,8 @@ export class A320Simulation {
     }
 
     if (s.onGround && velocity.u < 0.25) {
-      velocity.u = Math.max(0, velocity.u);
-      velocity.v *= 0.95;
+      velocity.u = Math.abs(velocity.u) < 1e-9 ? 0 : Math.max(0, velocity.u);
+      velocity.v = Math.abs(velocity.v) < 1e-9 ? 0 : velocity.v * 0.95;
       velocity.w = 0;
     }
 
