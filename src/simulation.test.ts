@@ -3,7 +3,10 @@ import {
   A320Simulation,
   DEFAULT_CONFIG,
   SIMULATION_FIXED_STEP_SECONDS,
-  GROUND_CLEARANCE_M
+  GROUND_CLEARANCE_M,
+  MAX_SUPPORTED_LANDING_MASS_KG,
+  MAX_GEAR_SUPPORTED_LOAD_G,
+  estimateLandingGearImpact
 } from "./simulation";
 
 function advanceAtFrameRate(sim: A320Simulation, seconds: number, fps: number): void {
@@ -66,6 +69,25 @@ describe("A320Simulation fixed-step integration", () => {
     expect(sim.state.onGround).toBe(true);
     expect(sim.state.altitudeM - 1450).toBeCloseTo(GROUND_CLEARANCE_M, 8);
     expect(GROUND_CLEARANCE_M).toBeGreaterThan(2.7);
+    expect(sim.state.gearCompressionM).toBeCloseTo(0.10, 8);
+    expect(sim.state.gearLoadG).toBeCloseTo(1, 8);
+  });
+
+  it("rejects aircraft configurations above the supported A320neo landing-mass limit", () => {
+    expect(MAX_SUPPORTED_LANDING_MASS_KG).toBe(68_400);
+    expect(() => new A320Simulation({ massKg: MAX_SUPPORTED_LANDING_MASS_KG + 1 })).toThrow(RangeError);
+    expect(() => new A320Simulation({ massKg: MAX_SUPPORTED_LANDING_MASS_KG })).not.toThrow();
+  });
+
+  it("estimates tyre/oleo impact loads and flags touchdown overloads", () => {
+    const firm = estimateLandingGearImpact(2.0);
+    expect(firm.touchdownRateFpm).toBeCloseTo(393.7, 0);
+    expect(firm.peakLoadG).toBeGreaterThan(1);
+    expect(firm.peakLoadG).toBeLessThan(MAX_GEAR_SUPPORTED_LOAD_G);
+    expect(firm.compressionM).toBeGreaterThan(0.10);
+    expect(firm.overLimit).toBe(false);
+    expect(estimateLandingGearImpact(4.3).overLimit).toBe(true);
+    expect(estimateLandingGearImpact(Number.NaN).touchdownRateFpm).toBe(0);
   });
 
   it("models tyre slip and releases the aircraft when wheel brakes are released", () => {

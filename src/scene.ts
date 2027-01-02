@@ -7,7 +7,22 @@ import {
 } from "./world-model";
 import { generateTerrainChunkData, type TerrainChunkData } from "./terrain-data";
 import type { TerrainWorkerResponse } from "./terrain-protocol";
-import { A320_WHEEL_CONTACTS, toSceneWheelContact } from "./aircraft-contacts";
+import {
+  A320_MAIN_GEAR_STATION_M,
+  A320_MAIN_GEAR_TRACK_M,
+  A320_MAIN_TIRE_CENTRE_SPACING_M,
+  A320_MAIN_TIRE_RADIUS_M,
+  A320_NOSE_GEAR_STATION_M,
+  A320_NOSE_TIRE_CENTRE_SPACING_M,
+  A320_NOSE_TIRE_RADIUS_M,
+  A320_WHEEL_CONTACTS,
+  toSceneWheelContact
+} from "./aircraft-contacts";
+import {
+  advanceLandingGearMotion,
+  createLandingGearMotionState,
+  type LandingGearMotionState
+} from "./landing-gear-sequence";
 import type { FlightControls, FlightState } from "./simulation";
 import {
   A320_FIN_STATIONS,
@@ -391,7 +406,9 @@ export class A320Scene {
     baseZ: number;
     baseY: number;
   }> = [];
-  private readonly mainGearAssemblies: Array<{ group: THREE.Group; side: number }> = [];
+  private readonly mainGearAssemblies: Array<{ group: THREE.Group; side: number; axle: THREE.Group }> = [];
+  private noseGearAxleAssembly?: THREE.Group;
+  private gearMotion: LandingGearMotionState = createLandingGearMotionState(true);
   private horizontalStabilizerAssembly?: THREE.Group;
   private readonly mainGearDoors: Array<{ group: THREE.Group; side: number }> = [];
   private noseGearAssembly?: THREE.Group;
@@ -976,7 +993,7 @@ export class A320Scene {
     this.horizontalStabilizerAssembly = horizontalStabilizer;
 
     // Correctly scaled swept fin and its separately hinged rudder.
-    const fin = new THREE.Mesh(createVerticalFinGeometry(A320_FIN_STATIONS, 0.10, 16, 24), darkBlue);
+    const fin = new THREE.Mesh(createVerticalFinGeometry(A320_FIN_STATIONS, 0.10, 16, 24), white);
     fin.name = "Vertical stabilizer";
     fin.castShadow = true;
     fin.receiveShadow = true;
@@ -992,44 +1009,53 @@ export class A320Scene {
     this.movingSurfaces.push({ group: rudder, kind: "rudder", side: 0, baseZ: rudder.position.z, baseY: rudder.position.y });
     this.collisionMeshes.push(rudderPanel);
 
-    // Main gear geometry matches the five-point tyre contact solution:
-    // nose at z=-12.2 and the four main tyres at x=+/-5.5, z=4.1/5.2.
+    // A320neo main gear: two retractable legs on the published 7.59 m
+    // track, each carrying a true twin-wheel axle (not tandem wheels).
     for (const side of [-1, 1]) {
       const gear = new THREE.Group();
-      gear.name = side < 0 ? "Left retractable main gear" : "Right retractable main gear";
-      gear.position.set(side * 5.5, -0.45, 4.65);
+      gear.name = side < 0 ? "Left retractable twin-wheel main gear" : "Right retractable twin-wheel main gear";
+      gear.position.set(side * A320_MAIN_GEAR_TRACK_M / 2, -0.45, -A320_MAIN_GEAR_STATION_M);
       const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 1.75, 16), metal);
       strut.position.set(0, -0.88, 0);
       gear.add(strut);
       const torqueLink = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.68, 0.18), metal);
       torqueLink.position.set(0, -1.25, -0.05);
       gear.add(torqueLink);
-      for (let wheelIndex = 0; wheelIndex < 2; wheelIndex++) {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.32, 36, 1, false), rubber);
+      const axle = new THREE.Group();
+      axle.name = "Main-gear twin tyre axle and lower oleo";
+      const lowerOleo = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 0.82, 14), metal);
+      lowerOleo.position.set(0, -1.46, 0);
+      axle.add(lowerOleo);
+      for (const wheelSide of [-1, 1]) {
+        const wheel = new THREE.Mesh(
+          new THREE.CylinderGeometry(A320_MAIN_TIRE_RADIUS_M, A320_MAIN_TIRE_RADIUS_M, 0.4318, 40, 1, false),
+          rubber
+        );
         wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(0, -1.93, wheelIndex === 0 ? -0.55 : 0.55);
+        wheel.position.set(wheelSide * A320_MAIN_TIRE_CENTRE_SPACING_M / 2, -1.8658, 0);
         wheel.castShadow = true;
         wheel.receiveShadow = true;
-        gear.add(wheel);
+        axle.add(wheel);
         this.wheelMeshes.push(wheel);
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.34, 24), metal);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.44, 24), metal);
         hub.rotation.z = Math.PI / 2;
         hub.position.copy(wheel.position);
-        gear.add(hub);
+        axle.add(hub);
       }
-      const bogie = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.17, 1.28), darkBlue);
+      const bogie = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.17, 0.22), metal);
       bogie.position.set(0, -1.52, 0);
-      gear.add(bogie);
+      axle.add(bogie);
+      gear.add(axle);
       this.aircraft.add(gear);
       gear.traverse(object => {
         const mesh = object as THREE.Mesh;
         if (mesh.isMesh) this.collisionMeshes.push(mesh);
       });
-      this.mainGearAssemblies.push({ group: gear, side });
+      this.mainGearAssemblies.push({ group: gear, side, axle });
 
       const door = new THREE.Group();
       door.name = `${side < 0 ? "Left" : "Right"} main gear bay door`;
-      door.position.set(side * 5.15, -1.91, 3.73);
+      door.position.set(side * (A320_MAIN_GEAR_TRACK_M / 2 - 0.35), -1.91, -1.995);
       const panel = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 1.78), white);
       panel.position.z = 0.89;
       panel.castShadow = true;
@@ -1038,35 +1064,49 @@ export class A320Scene {
       this.mainGearDoors.push({ group: door, side });
       this.collisionMeshes.push(panel);
     }
+
+    // The nose leg retracts forward and carries a separate twin-wheel axle.
     const noseGear = new THREE.Group();
-    noseGear.name = "Steerable retractable nose gear";
-    noseGear.position.set(0, -0.35, -12.2);
+    noseGear.name = "Steerable retractable twin-wheel nose gear";
+    noseGear.position.set(0, -0.35, -A320_NOSE_GEAR_STATION_M);
     const noseStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 1.55, 14), metal);
     noseStrut.position.y = -0.8;
     noseGear.add(noseStrut);
-    const fork = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.60, 0.22), metal);
+    const noseAxle = new THREE.Group();
+    noseAxle.name = "Nose-gear twin tyre fork and lower oleo";
+    const noseLowerOleo = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.72, 12), metal);
+    noseLowerOleo.position.set(0, -1.43, 0);
+    noseAxle.add(noseLowerOleo);
+    const fork = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.60, 0.22), metal);
     fork.position.set(0, -1.52, 0);
-    noseGear.add(fork);
-    const noseWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.40, 0.25, 32), rubber);
-    noseWheel.rotation.z = Math.PI / 2;
-    noseWheel.position.set(0, -2.15, 0);
-    noseWheel.castShadow = true;
-    noseGear.add(noseWheel);
-    this.wheelMeshes.push(noseWheel);
-    const noseHub = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.27, 20), metal);
-    noseHub.rotation.z = Math.PI / 2;
-    noseHub.position.copy(noseWheel.position);
-    noseGear.add(noseHub);
+    noseAxle.add(fork);
+    noseGear.add(noseAxle);
+    for (const wheelSide of [-1, 1]) {
+      const noseWheel = new THREE.Mesh(
+        new THREE.CylinderGeometry(A320_NOSE_TIRE_RADIUS_M, A320_NOSE_TIRE_RADIUS_M, 0.23352, 36),
+        rubber
+      );
+      noseWheel.rotation.z = Math.PI / 2;
+      noseWheel.position.set(wheelSide * A320_NOSE_TIRE_CENTRE_SPACING_M / 2, -2.169, 0);
+      noseWheel.castShadow = true;
+      noseAxle.add(noseWheel);
+      this.wheelMeshes.push(noseWheel);
+      const noseHub = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.25, 20), metal);
+      noseHub.rotation.z = Math.PI / 2;
+      noseHub.position.copy(noseWheel.position);
+      noseAxle.add(noseHub);
+    }
     this.aircraft.add(noseGear);
     noseGear.traverse(object => {
       const mesh = object as THREE.Mesh;
       if (mesh.isMesh) this.collisionMeshes.push(mesh);
     });
     this.noseGearAssembly = noseGear;
+    this.noseGearAxleAssembly = noseAxle;
 
     // Nose-gear bay doors hinge open for extension and close flush for flight.
     const noseDoor = new THREE.Group();
-    noseDoor.position.set(0, -1.94, -12.875);
+    noseDoor.position.set(0, -1.94, -14.39);
     const noseDoorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.055, 1.55), white);
     noseDoorPanel.position.z = 0.775;
     noseDoorPanel.castShadow = true;
@@ -3006,7 +3046,7 @@ export class A320Scene {
     if (!this.origin || this.disposed) return;
     this.updateEnvironmentCycle(_dt);
     const now = performance.now();
-    const planeY = state.altitudeM - this.worldOriginElevationM;
+    const planeY = state.altitudeM - this.worldOriginElevationM - (state.onGround ? state.gearCompressionM : 0);
     const aircraftX = this.worldOriginX + state.east;
     const aircraftZ = this.worldOriginZ - state.north;
 
@@ -3136,6 +3176,10 @@ export class A320Scene {
   private animateAircraftSystems(controls: FlightControls, state: FlightState, dt: number): void {
     const step = Math.min(0.12, Math.max(0, dt));
     const blend = 1 - Math.exp(-step * 11);
+    this.gearMotion = advanceLandingGearMotion(this.gearMotion, controls.gearDown, step);
+    const gearExtension = this.gearMotion.extension;
+    const gearDoorsOpen = this.gearMotion.doorsOpen;
+    const oleoCompression = state.onGround ? state.gearCompressionM : 0;
     const flapDegrees = [0, 10, 20, 40];
     const flapExtension = [0, 0.34, 0.68, 1][controls.flaps];
     const flapAngle = THREE.MathUtils.degToRad(flapDegrees[controls.flaps]);
@@ -3180,40 +3224,26 @@ export class A320Scene {
       surface.group.position.y = THREE.MathUtils.lerp(surface.group.position.y, targetVertical, blend);
     }
 
-    const gearRetracted = !controls.gearDown;
-    const retraction = gearRetracted ? 1 : 0;
     for (const gear of this.mainGearAssemblies) {
-      gear.group.rotation.x = THREE.MathUtils.lerp(
-        gear.group.rotation.x,
-        -THREE.MathUtils.degToRad(78) * retraction,
-        blend
-      );
+      // Main legs fold toward the fuselage centreline.
+      gear.group.rotation.z = -gear.side * THREE.MathUtils.degToRad(78) * (1 - gearExtension);
+      gear.axle.position.y = oleoCompression;
     }
     for (const door of this.mainGearDoors) {
-      door.group.rotation.x = THREE.MathUtils.lerp(
-        door.group.rotation.x,
-        controls.gearDown ? door.side * THREE.MathUtils.degToRad(66) : 0,
-        blend
-      );
+      door.group.rotation.x = door.side * THREE.MathUtils.degToRad(66) * gearDoorsOpen;
     }
     for (const door of this.noseGearDoors) {
-      door.rotation.x = THREE.MathUtils.lerp(
-        door.rotation.x,
-        controls.gearDown ? THREE.MathUtils.degToRad(60) : 0,
-        blend
-      );
+      door.rotation.x = THREE.MathUtils.degToRad(60) * gearDoorsOpen;
     }
     if (this.noseGearAssembly) {
-      this.noseGearAssembly.rotation.x = THREE.MathUtils.lerp(
-        this.noseGearAssembly.rotation.x,
-        -THREE.MathUtils.degToRad(78) * retraction,
-        blend
-      );
-      const steering = controls.gearDown
+      // Nose leg folds forward into its fuselage bay.
+      this.noseGearAssembly.rotation.x = THREE.MathUtils.degToRad(78) * (1 - gearExtension);
+      const steering = gearExtension > 0.98
         ? controls.yaw * THREE.MathUtils.degToRad(21) * (1 - THREE.MathUtils.smoothstep(state.speedMps, 8, 28))
         : 0;
       this.noseGearAssembly.rotation.y = THREE.MathUtils.lerp(this.noseGearAssembly.rotation.y, steering, blend);
     }
+    if (this.noseGearAxleAssembly) this.noseGearAxleAssembly.position.y = oleoCompression;
 
     const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
     for (const fan of this.engineFans) fan.rotation.z += step * n1 * 185;

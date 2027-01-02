@@ -51,6 +51,19 @@ The production site is emitted to `dist/`. It is a static client-side applicatio
 
 Use the on-screen Flight Plan, Airports and Systems panels for route setup, airport selection and aircraft-system controls. Click the virtual flight-deck controls when the cockpit camera is active. Engine audio and speech synthesis require a user gesture and depend on browser/device support.
 
+## Airframe reference and landing gear
+
+The exterior is a dimension-constrained, parametric A320neo-style model with a neutral white, unmarked finish. Its published envelope is set to 37.57 m length, 3.95 m fuselage width, 35.80 m geometric span and 11.76 m overall height. The landing gear uses six tyres: twin nose tyres and twin tyres on each of the two main legs. Gear-leg stations use Airbus's 12.64 m wheelbase and 7.59 m main-gear track; the reference planning document lists a 92.6% main-gear weight share for one A320neo weight variant.
+
+The retractable gear is sequenced rather than snapped to endpoints: a 0.45 s hydraulic start delay, 1.15 s door opening, 3.60 s leg travel and 1.05 s door closure (about 6.25 s per full cycle). These are visual simulation timings, not measured Airbus actuator timings. The ground model distributes load across six tyre contacts, models individual wheel slip/braking and estimates landing impact through a nominal oleo stroke. Configured landing mass is capped at 68,400 kg; a modelled peak gear load above 3.0 g or touchdown sink above 4.25 m/s (about 837 ft/min) triggers a crash.
+
+Reference sources:
+- [Airbus A320neo key figures and dimensions](https://www.aircraft.airbus.com/en/aircraft/a320-family/a320neo).
+- [Airbus Aircraft Characteristics – Airport and Maintenance Planning](https://www.aircraft.airbus.com/sites/g/files/jlcbta126/files/2024-06/AC_A320_0624.pdf), including the A320neo landing-gear footprint and tyre data.
+- The three user-supplied photographs, supplemented by the public A320neo photographic references used in this project.
+
+The mesh is a procedural visual reconstruction constrained by public dimensions and photographs. It is not photogrammetry, Airbus OEM CAD, certified engineering geometry or a literal 1:1 manufacturing-surface copy. Tyre/load limits, oleo response and animation timing are simplified game-simulation values, not structural or operational data.
+
 ## Data and attribution
 
 - Airport and runway records: [OurAirports open-data downloads](https://ourairports.com/data/), released into the public domain by OurAirports. The dataset is community-maintained and is supplied without a guarantee of accuracy or fitness for use.
@@ -112,4 +125,4 @@ You can also connect the GitHub repository in the Vercel dashboard. Once the pro
 
 ## Development status and validation
 
-The feature branch adds Vitest regression tests for fixed-step determinism, thrust/engine behaviour, parking-brake hold, takeoff/rotation, airport reset, input clamping, IAS/TAS reporting, airport lookup and CSV parsing. CI runs a dependency audit, strict type checking, those tests and a production bundle. Passing checks do not replace browser QA, graphics profiling or aerodynamic calibration. Terrain/imagery availability, airport-data CORS, WebGL performance, browser audio permissions, runtime controls and flight handling still require testing on target browsers and devices. Operationally accurate A320 systems, procedures, navigation/performance databases, weather, live ATC, traffic separation, failures and certification are explicitly outside the current prototype.
+The feature branch adds Vitest regression tests for fixed-step determinism, thrust/engine behaviour, parking-brake hold, takeoff/rotation, six-wheel contact geometry, A320neo gear wheelbase/track, hydraulic gear sequencing, landing-load limits, airport reset, input clamping, IAS/TAS reporting, airport lookup and CSV parsing. CI runs a dependency audit, strict type checking, those tests and a production bundle. Passing checks do not replace browser QA, graphics profiling or aerodynamic calibration. Terrain/imagery availability, airport-data CORS, WebGL performance, browser audio permissions, runtime controls and flight handling still require testing on target browsers and devices. Operationally accurate A320 systems, procedures, navigation/performance databases, weather, live ATC, traffic separation, failures and certification are explicitly outside the current prototype.

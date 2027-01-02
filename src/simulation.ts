@@ -1,4 +1,9 @@
-import { A320_GROUND_DATUM_M, A320_WHEEL_CONTACTS } from "./aircraft-contacts";
+import {
+  A320_GROUND_DATUM_M,
+  A320_MAIN_GEAR_TRACK_M,
+  A320_WHEELBASE_M,
+  A320_WHEEL_CONTACTS
+} from "./aircraft-contacts";
 
 /**
  * Deterministic local-frame rigid-body flight model.
@@ -73,6 +78,12 @@ export interface FlightState {
   wheelSlipAngleDeg: number;
   /** Mean signed wheel angular velocity, radians per second. */
   wheelRotationRateRadS: number;
+  /** Visible oleo compression in metres while supported by the runway. */
+  gearCompressionM: number;
+  /** Estimated instantaneous landing-gear load factor during touchdown recovery. */
+  gearLoadG: number;
+  /** Last touchdown sink rate in feet per minute. */
+  touchdownRateFpm: number;
 }
 
 export interface SimConfig {
@@ -111,6 +122,11 @@ const KNOTS_PER_MPS = 1.9438444924406;
 const METRES_PER_FOOT = 0.3048;
 const RADIANS_PER_DEGREE = Math.PI / 180;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
+export const MAX_SUPPORTED_LANDING_MASS_KG = 68_400;
+export const MAX_GEAR_SUPPORTED_LOAD_G = 3.0;
+export const MAX_SAFE_TOUCHDOWN_SINK_MPS = 4.25;
+const LANDING_GEAR_EFFECTIVE_STROKE_M = 0.48;
+const LANDING_GEAR_IMPACT_RECOVERY_SECONDS = 1.25;
 
 function smoothstep(value: number, min: number, max: number): number {
   const t = clamp((value - min) / (max - min), 0, 1);
@@ -164,6 +180,25 @@ const angleError = (target: number, current: number): number =>
 
 const magnitude3 = (x: number, y: number, z: number): number =>
   Math.sqrt(x * x + y * y + z * z);
+
+export interface LandingGearImpactEstimate {
+  peakLoadG: number;
+  compressionM: number;
+  touchdownRateFpm: number;
+  overLimit: boolean;
+}
+
+/** Simplified vertical-energy estimate for an educational oleo/sink-rate model. */
+export function estimateLandingGearImpact(sinkRateMps: number): LandingGearImpactEstimate {
+  const sink = Number.isFinite(sinkRateMps) ? Math.max(0, sinkRateMps) : 0;
+  const peakLoadG = 1 + (sink * sink) / (2 * G * LANDING_GEAR_EFFECTIVE_STROKE_M);
+  return {
+    peakLoadG,
+    compressionM: clamp(0.10 + (peakLoadG - 1) * 0.11, 0.10, 0.38),
+    touchdownRateFpm: sink * 196.8503937008,
+    overLimit: sink > MAX_SAFE_TOUCHDOWN_SINK_MPS || peakLoadG > MAX_GEAR_SUPPORTED_LOAD_G
+  };
+}
 
 function positiveFinite(value: number, fallback: number, name: string): number {
   if (!Number.isFinite(value) || value <= 0) {
@@ -273,16 +308,22 @@ export class A320Simulation {
     bodyYawRateDegS: 0,
     wheelSlipRatio: 0,
     wheelSlipAngleDeg: 0,
-    wheelRotationRateRadS: 0
+    wheelRotationRateRadS: 0,
+    gearCompressionM: 0.10,
+    gearLoadG: 1,
+    touchdownRateFpm: 0
   };
 
   readonly config: SimConfig;
   private readonly bodyVelocity: BodyVelocity = { u: 0, v: 0, w: 0 };
   private readonly bodyRates: BodyRates = { p: 0, q: 0, r: 0 };
   /** Five free-rolling wheel speeds: nose plus four main-gear wheels. */
-  private readonly wheelAngularSpeeds = [0, 0, 0, 0, 0];
+  private readonly wheelAngularSpeeds = [0, 0, 0, 0, 0, 0];
   private accumulatorSeconds = 0;
   private groundElevationM = 0;
+  private gearImpactRecoverySeconds = 0;
+  private gearImpactPeakCompressionM = 0.10;
+  private gearImpactPeakLoadG = 1;
 
   constructor(config: Partial<SimConfig> = {}) {
     this.config = {
@@ -300,6 +341,10 @@ export class A320Simulation {
       airportElevationM: Number.isFinite(config.airportElevationM) ? config.airportElevationM! : DEFAULT_CONFIG.airportElevationM,
       runwayHeadingDeg: Number.isFinite(config.runwayHeadingDeg) ? config.runwayHeadingDeg! : DEFAULT_CONFIG.runwayHeadingDeg
     };
+
+    if (this.config.massKg > MAX_SUPPORTED_LANDING_MASS_KG) {
+      throw new RangeError(`massKg exceeds the supported landing-mass limit of ${MAX_SUPPORTED_LANDING_MASS_KG} kg`);
+    }
 
     this.resetAtAirport(
       this.config.airportElevationM / METRES_PER_FOOT,
@@ -327,6 +372,9 @@ export class A320Simulation {
     this.bodyRates.r = 0;
     this.wheelAngularSpeeds.fill(0);
     this.accumulatorSeconds = 0;
+    this.gearImpactRecoverySeconds = 0;
+    this.gearImpactPeakCompressionM = 0.10;
+    this.gearImpactPeakLoadG = 1;
 
     Object.assign(this.state, {
       east: 0,
@@ -359,7 +407,10 @@ export class A320Simulation {
       bodyYawRateDegS: 0,
       wheelSlipRatio: 0,
       wheelSlipAngleDeg: 0,
-      wheelRotationRateRadS: 0
+      wheelRotationRateRadS: 0,
+      gearCompressionM: 0.10,
+      gearLoadG: 1,
+      touchdownRateFpm: 0
     });
 
     Object.assign(this.controls, {
@@ -514,8 +565,24 @@ export class A320Simulation {
     let maxWheelSlipRatio = 0;
     let maxWheelSlipAngleDeg = 0;
     if (s.onGround) {
+      if (this.gearImpactRecoverySeconds > 0) {
+        this.gearImpactRecoverySeconds = Math.max(0, this.gearImpactRecoverySeconds - dt);
+        const recovery = this.gearImpactRecoverySeconds / LANDING_GEAR_IMPACT_RECOVERY_SECONDS;
+        s.gearCompressionM = 0.10 + (this.gearImpactPeakCompressionM - 0.10) * recovery * recovery;
+        s.gearLoadG = 1 + (this.gearImpactPeakLoadG - 1) * recovery;
+      } else {
+        s.gearCompressionM = 0.10;
+        s.gearLoadG = 1;
+      }
       const wheelContacts = A320_WHEEL_CONTACTS;
       const totalNormalLoad = Math.max(0, this.config.massKg * G - liftN * Math.cos(phi));
+      const longitudinalAcceleration = fxAero / this.config.massKg - Math.sign(velocity.u || 1) * c.brakes * G * 0.16;
+      const nominalNoseShare = wheelContacts.filter(wheel => wheel.nose).reduce((sum, wheel) => sum + wheel.share, 0);
+      const noseShare = clamp(nominalNoseShare - longitudinalAcceleration * 1.55 / (A320_WHEELBASE_M * G), 0.035, 0.14);
+      const lateralAcceleration = fyAero / this.config.massKg;
+      const leftMainFraction = clamp(0.5 + lateralAcceleration * 1.55 / (A320_MAIN_GEAR_TRACK_M * G), 0.35, 0.65);
+      const mainWheelCountPerSide = wheelContacts.filter(wheel => !wheel.nose && wheel.y < 0).length;
+      const noseWheelCount = wheelContacts.filter(wheel => wheel.nose).length;
       const noseSteering = c.yaw * 0.42 * (1 - smoothstep(airspeed, 12, 35));
 
       wheelContacts.forEach((wheel, index) => {
@@ -534,7 +601,10 @@ export class A320Simulation {
         maxWheelSlipRatio = Math.max(maxWheelSlipRatio, Math.abs(slipRatio));
         maxWheelSlipAngleDeg = Math.max(maxWheelSlipAngleDeg, Math.abs(slipAngle * DEGREES_PER_RADIAN));
 
-        const normalLoad = totalNormalLoad * wheel.share;
+        const wheelLoadShare = wheel.nose
+          ? noseShare / noseWheelCount
+          : (1 - noseShare) * (wheel.y < 0 ? leftMainFraction : 1 - leftMainFraction) / mainWheelCountPerSide;
+        const normalLoad = totalNormalLoad * wheelLoadShare;
         const frictionLimit = normalLoad * 0.72;
         let longitudinalForce = slipSpeed * 18_000;
         longitudinalForce -= Math.sign(wheelLongitudinal) * normalLoad * 0.012;
@@ -710,6 +780,9 @@ export class A320Simulation {
 
       if (takeoffReady) {
         s.onGround = false;
+        s.gearCompressionM = 0;
+        s.gearLoadG = 0;
+        this.gearImpactRecoverySeconds = 0;
         justTookOff = true;
       } else {
         s.altitudeM = this.groundElevationM + GROUND_CLEARANCE_M;
@@ -717,6 +790,8 @@ export class A320Simulation {
     }
 
     if (!s.onGround) {
+      s.gearCompressionM = 0;
+      s.gearLoadG = 0;
       s.east += nedVelocity.east * dt;
       s.north += nedVelocity.north * dt;
       s.altitudeM -= nedVelocity.down * dt;
@@ -733,18 +808,30 @@ export class A320Simulation {
         (descendingIntoRunway || belowRunwayContactPlane)
       ) {
         const sinkRateMps = Math.max(0, nedVelocity.down);
+        const gearImpact = estimateLandingGearImpact(sinkRateMps);
         const unsafeLanding =
           !c.gearDown ||
-          sinkRateMps > 4.8 ||
+          gearImpact.overLimit ||
           Math.abs(s.bankDeg) > 12 ||
           s.pitchDeg < -5 ||
           s.pitchDeg > 14;
 
         if (unsafeLanding) {
-          this.crash("Hard landing / unsafe landing configuration");
+          const reason = !c.gearDown
+            ? "Landing with gear retracted"
+            : gearImpact.overLimit
+              ? "Landing gear overload / excessive touchdown sink rate"
+              : "Unsafe landing attitude";
+          this.crash(reason);
           return;
         }
 
+        this.gearImpactPeakCompressionM = gearImpact.compressionM;
+        this.gearImpactPeakLoadG = gearImpact.peakLoadG;
+        this.gearImpactRecoverySeconds = LANDING_GEAR_IMPACT_RECOVERY_SECONDS;
+        s.gearCompressionM = gearImpact.compressionM;
+        s.gearLoadG = gearImpact.peakLoadG;
+        s.touchdownRateFpm = gearImpact.touchdownRateFpm;
         s.onGround = true;
         s.altitudeM = this.groundElevationM + GROUND_CLEARANCE_M;
         constrainGroundVerticalVelocity(velocity, nextPhi, nextTheta);
