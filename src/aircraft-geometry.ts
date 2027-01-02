@@ -97,17 +97,19 @@ function addQuad(
   indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
-function finishGeometry(positions: number[], indices: number[]): THREE.BufferGeometry {
-  // Weld geometrically coincident vertices from adjoining loft cells and
-  // closure faces. This turns each airframe component into a connected
-  // indexed triangle surface rather than a stack of coincident open patches.
+type UvProjection = "auto" | "cylindrical-z" | "span-x" | "vertical-y";
+
+function finishGeometry(
+  positions: number[],
+  indices: number[],
+  projection: UvProjection = "auto"
+): THREE.BufferGeometry {
+  // Weld the shell, then provide UV and UV2 channels so the PBR maps are active.
   const weldedPositions: number[] = [];
   const remap = new Uint32Array(positions.length / 3);
   const vertexByKey = new Map<string, number>();
   for (let source = 0; source < positions.length / 3; source++) {
-    const x = positions[source * 3];
-    const y = positions[source * 3 + 1];
-    const z = positions[source * 3 + 2];
+    const x = positions[source * 3], y = positions[source * 3 + 1], z = positions[source * 3 + 2];
     const key = `${Math.round(x * 100000)},${Math.round(y * 100000)},${Math.round(z * 100000)}`;
     let target = vertexByKey.get(key);
     if (target === undefined) {
@@ -120,15 +122,41 @@ function finishGeometry(positions: number[], indices: number[]): THREE.BufferGeo
 
   const weldedIndices: number[] = [];
   for (let i = 0; i + 2 < indices.length; i += 3) {
-    const a = remap[indices[i]];
-    const b = remap[indices[i + 1]];
-    const c = remap[indices[i + 2]];
+    const a = remap[indices[i]], b = remap[indices[i + 1]], c = remap[indices[i + 2]];
     if (a === b || b === c || c === a) continue;
     weldedIndices.push(a, b, c);
   }
 
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < weldedPositions.length; i += 3) {
+    minX = Math.min(minX, weldedPositions[i]); maxX = Math.max(maxX, weldedPositions[i]);
+    minY = Math.min(minY, weldedPositions[i + 1]); maxY = Math.max(maxY, weldedPositions[i + 1]);
+    minZ = Math.min(minZ, weldedPositions[i + 2]); maxZ = Math.max(maxZ, weldedPositions[i + 2]);
+  }
+  const ex = Math.max(1e-6, maxX - minX), ey = Math.max(1e-6, maxY - minY), ez = Math.max(1e-6, maxZ - minZ);
+  if (projection === "auto") {
+    if (ez > ex * 1.7 && ez > ey * 1.7) projection = "cylindrical-z";
+    else if (ey > ex * 1.2 && ey > ez * 1.2) projection = "vertical-y";
+    else projection = "span-x";
+  }
+
+  const uvs: number[] = [];
+  for (let i = 0; i < weldedPositions.length; i += 3) {
+    const x = weldedPositions[i], y = weldedPositions[i + 1], z = weldedPositions[i + 2];
+    if (projection === "cylindrical-z") {
+      const angle = (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2);
+      uvs.push((z - minZ) / ez, angle / (Math.PI * 2));
+    } else if (projection === "vertical-y") {
+      uvs.push((z - minZ) / ez, (y - minY) / ey);
+    } else {
+      uvs.push((z - minZ) / ez, (x - minX) / ex);
+    }
+  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(weldedPositions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute("uv2", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(weldedIndices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
@@ -136,17 +164,89 @@ function finishGeometry(positions: number[], indices: number[]): THREE.BufferGeo
   return geometry;
 }
 
+/** Shape-preserving cubic Hermite interpolation across design stations. */
+function monotoneCubic(x: readonly number[], y: readonly number[], value: number): number {
+  if (x.length !== y.length || x.length < 2) throw new RangeError("Interpolation needs matching station arrays.");
+  if (value <= x[0]) return y[0];
+  if (value >= x[x.length - 1]) return y[y.length - 1];
+  const h: number[] = [], delta: number[] = [];
+  for (let i = 0; i < x.length - 1; i++) {
+    h[i] = Math.max(1e-8, x[i + 1] - x[i]);
+    delta[i] = (y[i + 1] - y[i]) / h[i];
+  }
+  const tangent = new Array<number>(x.length).fill(0);
+  const endpoint = (h0: number, h1: number, d0: number, d1: number): number => {
+    let slope = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+    if (Math.sign(slope) !== Math.sign(d0)) return 0;
+    if (Math.sign(d0) !== Math.sign(d1) && Math.abs(slope) > Math.abs(3 * d0)) slope = 3 * d0;
+    return slope;
+  };
+  tangent[0] = endpoint(h[0], h[1] ?? h[0], delta[0], delta[1] ?? delta[0]);
+  tangent[x.length - 1] = endpoint(
+    h[h.length - 1], h[h.length - 2] ?? h[h.length - 1],
+    delta[delta.length - 1], delta[delta.length - 2] ?? delta[delta.length - 1]
+  );
+  for (let i = 1; i < x.length - 1; i++) {
+    const before = delta[i - 1], after = delta[i];
+    if (before === 0 || after === 0 || Math.sign(before) !== Math.sign(after)) tangent[i] = 0;
+    else {
+      const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1];
+      tangent[i] = (w1 + w2) / (w1 / before + w2 / after);
+    }
+  }
+  let segment = 0;
+  while (segment < x.length - 2 && value > x[segment + 1]) segment++;
+  const t = (value - x[segment]) / h[segment], t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * y[segment] +
+    (t3 - 2 * t2 + t) * h[segment] * tangent[segment] +
+    (-2 * t3 + 3 * t2) * y[segment + 1] +
+    (t3 - t2) * h[segment] * tangent[segment + 1];
+}
+
+function interpolateFuselage(stations: readonly FuselageStation[], z: number): FuselageStation {
+  const zValues = stations.map(station => station.z);
+  return {
+    z,
+    radiusX: monotoneCubic(zValues, stations.map(station => station.radiusX), z),
+    radiusY: monotoneCubic(zValues, stations.map(station => station.radiusY), z),
+    centreY: monotoneCubic(zValues, stations.map(station => station.centreY ?? 0), z)
+  };
+}
+
+function sampleFuselageStations(
+  stations: readonly FuselageStation[],
+  subdivisions: number,
+  cutout?: FuselageCutout
+): FuselageStation[] {
+  const zValues: number[] = [];
+  for (let i = 0; i < stations.length - 1; i++) {
+    for (let j = 0; j < subdivisions; j++) zValues.push(THREE.MathUtils.lerp(stations[i].z, stations[i + 1].z, j / subdivisions));
+  }
+  zValues.push(stations[stations.length - 1].z);
+  if (cutout) {
+    if (cutout.zMin > stations[0].z && cutout.zMin < stations[stations.length - 1].z) zValues.push(cutout.zMin);
+    if (cutout.zMax > stations[0].z && cutout.zMax < stations[stations.length - 1].z) zValues.push(cutout.zMax);
+  }
+  zValues.sort((a, b) => a - b);
+  return zValues.filter((value, i) => i === 0 || Math.abs(value - zValues[i - 1]) > 1e-7)
+    .map(z => interpolateFuselage(stations, z));
+}
+
 /** Watertight, smooth elliptical loft from nose tip to tail cone. */
 export function createFuselageGeometry(
   stations: readonly FuselageStation[] = A320_FUSELAGE_STATIONS,
   radialSegments = 48,
-  cutout?: FuselageCutout
+  cutout?: FuselageCutout,
+  axialSubdivisions = 8
 ): THREE.BufferGeometry {
-  if (stations.length < 3 || radialSegments < 12) throw new RangeError("Fuselage loft needs at least three stations and twelve radial segments.");
+  if (stations.length < 3 || radialSegments < 12 || axialSubdivisions < 1) {
+    throw new RangeError("Fuselage loft needs three stations, twelve radial segments and one axial subdivision.");
+  }
+  const loftStations = sampleFuselageStations(stations, axialSubdivisions, cutout);
   const positions: number[] = [];
   const indices: number[] = [];
-  const rings = stations.length;
-  for (const station of stations) {
+  const rings = loftStations.length;
+  for (const station of loftStations) {
     for (let radial = 0; radial < radialSegments; radial++) {
       const angle = radial / radialSegments * Math.PI * 2;
       positions.push(
@@ -157,13 +257,15 @@ export function createFuselageGeometry(
     }
   }
   for (let ring = 0; ring < rings - 1; ring++) {
-    const faceCentreZ = (stations[ring].z + stations[ring + 1].z) * 0.5;
+    const faceCentreZ = (loftStations[ring].z + loftStations[ring + 1].z) * 0.5;
     for (let radial = 0; radial < radialSegments; radial++) {
       const next = (radial + 1) % radialSegments;
       const angle = (radial + 0.5) / radialSegments * Math.PI * 2;
-      const inCutout = cutout !== undefined &&
-        faceCentreZ >= cutout.zMin && faceCentreZ <= cutout.zMax &&
-        angle >= cutout.angleMin && angle <= cutout.angleMax;
+      const spansCutout = cutout !== undefined &&
+        loftStations[ring].z >= cutout.zMin - 1e-7 &&
+        loftStations[ring + 1].z <= cutout.zMax + 1e-7;
+      const inCutout = spansCutout &&
+        angle >= cutout!.angleMin && angle <= cutout!.angleMax;
       if (inCutout) continue;
       const a = ring * radialSegments + radial;
       const b = ring * radialSegments + next;
@@ -175,16 +277,16 @@ export function createFuselageGeometry(
   // Close both ends with small radial caps; tip rings remain non-degenerate for
   // stable normals and robust mesh queries.
   const frontCentre = positions.length / 3;
-  positions.push(0, stations[0].centreY ?? 0, stations[0].z);
+  positions.push(0, loftStations[0].centreY ?? 0, loftStations[0].z);
   const rearCentre = positions.length / 3;
-  positions.push(0, stations[rings - 1].centreY ?? 0, stations[rings - 1].z);
+  positions.push(0, loftStations[rings - 1].centreY ?? 0, loftStations[rings - 1].z);
   const lastRing = (rings - 1) * radialSegments;
   for (let radial = 0; radial < radialSegments; radial++) {
     const next = (radial + 1) % radialSegments;
     indices.push(frontCentre, next, radial);
     indices.push(rearCentre, lastRing + radial, lastRing + next);
   }
-  return finishGeometry(positions, indices);
+  return finishGeometry(positions, indices, "cylindrical-z");
 }
 
 /**
@@ -199,16 +301,15 @@ export function fuselageSurfacePointAt(
   surfaceScale = 1
 ): THREE.Vector3 {
   if (stations.length < 2 || surfaceScale <= 0) throw new RangeError("Invalid fuselage surface query.");
-  for (let i = 0; i < stations.length - 1; i++) {
-    const a = stations[i], b = stations[i + 1];
-    if (z < a.z || z > b.z) continue;
-    const t = (z - a.z) / Math.max(1e-8, b.z - a.z);
-    const radiusX = THREE.MathUtils.lerp(a.radiusX, b.radiusX, t) * surfaceScale;
-    const radiusY = THREE.MathUtils.lerp(a.radiusY, b.radiusY, t) * surfaceScale;
-    const centreY = THREE.MathUtils.lerp(a.centreY ?? 0, b.centreY ?? 0, t);
-    return new THREE.Vector3(Math.cos(angle) * radiusX, centreY + Math.sin(angle) * radiusY, z);
+  if (z < stations[0].z || z > stations[stations.length - 1].z) {
+    throw new RangeError("Fuselage surface query lies outside the supplied loft stations.");
   }
-  throw new RangeError("Fuselage surface query lies outside the supplied loft stations.");
+  const station = interpolateFuselage(stations, z);
+  return new THREE.Vector3(
+    Math.cos(angle) * station.radiusX * surfaceScale,
+    station.centreY + Math.sin(angle) * station.radiusY * surfaceScale,
+    z
+  );
 }
 
 export function createFuselagePatchGeometry(
@@ -246,7 +347,7 @@ export function createFuselagePatchGeometry(
       indices.push(a, b, c, b, d, c);
     }
   }
-  return finishGeometry(positions, indices);
+  return finishGeometry(positions, indices, "cylindrical-z");
 }
 
 function airfoilThickness(x: number, chord: number, thicknessRatio: number): number {
@@ -274,19 +375,20 @@ export function surfacePointAtSpan(
 ): SurfacePoint {
   if (stations.length < 2) throw new RangeError("A lifting surface needs at least two span stations.");
   const s = THREE.MathUtils.clamp(span, stations[0].span, stations[stations.length - 1].span);
-  for (let i = 0; i < stations.length - 1; i++) {
-    const a = stations[i], b = stations[i + 1];
-    if (s <= b.span) {
-      const t = (s - a.span) / Math.max(1e-6, b.span - a.span);
-      return {
-        chord: THREE.MathUtils.lerp(a.chord, b.chord, t),
-        leadingZ: THREE.MathUtils.lerp(a.leadingZ, b.leadingZ, t),
-        baseY: THREE.MathUtils.lerp(a.baseY, b.baseY, t)
-      };
-    }
-  }
-  const last = stations[stations.length - 1];
-  return { chord: last.chord, leadingZ: last.leadingZ, baseY: last.baseY };
+  const spans = stations.map(station => station.span);
+  return {
+    chord: monotoneCubic(spans, stations.map(station => station.chord), s),
+    leadingZ: monotoneCubic(spans, stations.map(station => station.leadingZ), s),
+    baseY: monotoneCubic(spans, stations.map(station => station.baseY), s)
+  };
+}
+
+export function airfoilUpperSurfaceOffset(chordFraction: number, chord: number, thicknessRatio = 0.12): number {
+  return airfoilCamber(chordFraction, chord) + airfoilThickness(chordFraction, chord, thicknessRatio);
+}
+
+export function airfoilLowerSurfaceOffset(chordFraction: number, chord: number, thicknessRatio = 0.12): number {
+  return airfoilCamber(chordFraction, chord) - airfoilThickness(chordFraction, chord, thicknessRatio);
 }
 
 /** Closed airfoil shell; x is span, z is chord (positive aft), y is vertical. */
@@ -380,7 +482,7 @@ export function createLiftingSurfaceGeometry(
       );
     }
   }
-  return finishGeometry(positions, indices);
+  return finishGeometry(positions, indices, "span-x");
 }
 
 /** Closed vertical fin shell; height is deliberately independent of chord. */
@@ -398,21 +500,13 @@ export function createVerticalFinGeometry(
   const rows = heightSubdivisions * (stations.length - 1) + 1;
   const cols = chordSubdivisions + 1;
   const topBase = 0, bottomBase = rows * cols;
-  const interpolate = (height: number): VerticalSurfaceStation => {
-    for (let i = 0; i < stations.length - 1; i++) {
-      const a = stations[i], b = stations[i + 1];
-      if (height <= b.height) {
-        const t = (height - a.height) / (b.height - a.height);
-        return {
-          height,
-          chord: THREE.MathUtils.lerp(a.chord, b.chord, t),
-          leadingZ: THREE.MathUtils.lerp(a.leadingZ, b.leadingZ, t),
-          centreX: THREE.MathUtils.lerp(a.centreX ?? 0, b.centreX ?? 0, t)
-        };
-      }
-    }
-    return stations[stations.length - 1];
-  };
+  const heights = stations.map(station => station.height);
+  const interpolate = (height: number): VerticalSurfaceStation => ({
+    height,
+    chord: monotoneCubic(heights, stations.map(station => station.chord), height),
+    leadingZ: monotoneCubic(heights, stations.map(station => station.leadingZ), height),
+    centreX: monotoneCubic(heights, stations.map(station => station.centreX ?? 0), height)
+  });
   for (let row = 0; row < rows; row++) {
     const h = THREE.MathUtils.lerp(stations[0].height, stations[stations.length - 1].height, row / (rows - 1));
     const section = interpolate(h);
@@ -468,10 +562,10 @@ export function createVerticalFinGeometry(
       );
     }
   }
-  return finishGeometry(positions, indices);
+  return finishGeometry(positions, indices, "vertical-y");
 }
 
-/** Closed trapezoidal control panel, with its leading hinge at z=0. */
+/** Closed, smooth airfoil control panel; local z=0 is the hinge line. */
 export function createControlPanelGeometry(
   spanLength: number,
   rootChord: number,
@@ -481,53 +575,149 @@ export function createControlPanelGeometry(
   if (spanLength <= 0 || rootChord <= 0 || tipChord <= 0 || thickness <= 0) {
     throw new RangeError("Control panel dimensions must be positive.");
   }
+  const spanSegments = 16, chordSegments = 28, columns = chordSegments + 1, rows = spanSegments + 1;
+  const positions: number[] = [], indices: number[] = [];
   const half = spanLength * 0.5;
-  const positions: number[] = [];
-  const indices: number[] = [];
-  const corners = [
-    new THREE.Vector3(-half, thickness * 0.5, 0),
-    new THREE.Vector3(half, thickness * 0.5, 0),
-    new THREE.Vector3(half, thickness * 0.5, tipChord),
-    new THREE.Vector3(-half, thickness * 0.5, rootChord),
-    new THREE.Vector3(-half, -thickness * 0.5, 0),
-    new THREE.Vector3(half, -thickness * 0.5, 0),
-    new THREE.Vector3(half, -thickness * 0.5, tipChord),
-    new THREE.Vector3(-half, -thickness * 0.5, rootChord)
-  ];
-  const faces: Array<[number, number, number, number]> = [
-    [0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1],
-    [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]
-  ];
-  for (const [a, b, c, d] of faces) addQuad(positions, indices, corners[a], corners[b], corners[c], corners[d]);
-  return finishGeometry(positions, indices);
+  const ratio = THREE.MathUtils.clamp(thickness / Math.max(rootChord, tipChord) * 2.8, 0.045, 0.14);
+  for (let row = 0; row < rows; row++) {
+    const t = row / spanSegments, x = THREE.MathUtils.lerp(-half, half, t);
+    const chord = THREE.MathUtils.lerp(rootChord, tipChord, t);
+    for (let col = 0; col < columns; col++) {
+      const f = col / chordSegments;
+      positions.push(x, airfoilCamber(f, chord) + airfoilThickness(f, chord, ratio), chord * f);
+    }
+  }
+  const bottomBase = rows * columns;
+  for (let row = 0; row < rows; row++) {
+    const t = row / spanSegments, x = THREE.MathUtils.lerp(-half, half, t);
+    const chord = THREE.MathUtils.lerp(rootChord, tipChord, t);
+    for (let col = 0; col < columns; col++) {
+      const f = col / chordSegments;
+      positions.push(x, airfoilCamber(f, chord) - airfoilThickness(f, chord, ratio), chord * f);
+    }
+  }
+  const top = (r: number, c: number) => r * columns + c;
+  const bottom = (r: number, c: number) => bottomBase + r * columns + c;
+  for (let row = 0; row < spanSegments; row++) {
+    for (let col = 0; col < chordSegments; col++) {
+      const a = top(row, col), b = top(row, col + 1), c = top(row + 1, col), d = top(row + 1, col + 1);
+      const ba = bottom(row, col), bb = bottom(row, col + 1), bc = bottom(row + 1, col), bd = bottom(row + 1, col + 1);
+      indices.push(a, b, c, b, d, c, ba, bc, bb, bb, bc, bd);
+    }
+  }
+  for (let row = 0; row < spanSegments; row++) {
+    for (const col of [0, chordSegments]) {
+      const a = top(row, col), b = bottom(row, col), c = bottom(row + 1, col), d = top(row + 1, col);
+      addQuad(positions, indices,
+        new THREE.Vector3(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]),
+        new THREE.Vector3(positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]),
+        new THREE.Vector3(positions[c * 3], positions[c * 3 + 1], positions[c * 3 + 2]),
+        new THREE.Vector3(positions[d * 3], positions[d * 3 + 1], positions[d * 3 + 2]));
+    }
+  }
+  for (const row of [0, spanSegments]) {
+    for (let col = 0; col < chordSegments; col++) {
+      const a = top(row, col), b = top(row, col + 1), c = bottom(row, col + 1), d = bottom(row, col);
+      addQuad(positions, indices,
+        new THREE.Vector3(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]),
+        new THREE.Vector3(positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]),
+        new THREE.Vector3(positions[c * 3], positions[c * 3 + 1], positions[c * 3 + 2]),
+        new THREE.Vector3(positions[d * 3], positions[d * 3 + 1], positions[d * 3 + 2]));
+    }
+  }
+  return finishGeometry(positions, indices, "span-x");
 }
 
-/** Closed rudder/elevator panel with vertical span and an aft chord. */
+/** Closed, tapered airfoil rudder panel with an optional swept tip hinge. */
 export function createVerticalControlPanelGeometry(
   height: number,
   chord: number,
   thickness = 0.09,
-  tipChord = chord * 0.84
+  tipChord = chord * 0.84,
+  tipLeadingOffset = 0
 ): THREE.BufferGeometry {
   if (height <= 0 || chord <= 0 || tipChord <= 0 || thickness <= 0) {
     throw new RangeError("Vertical control panel dimensions must be positive.");
   }
-  const positions: number[] = [];
-  const indices: number[] = [];
-  const corners = [
-    new THREE.Vector3(-thickness * 0.5, 0, 0),
-    new THREE.Vector3(thickness * 0.5, 0, 0),
-    new THREE.Vector3(thickness * 0.5, height, 0),
-    new THREE.Vector3(-thickness * 0.5, height, 0),
-    new THREE.Vector3(-thickness * 0.5, 0, chord),
-    new THREE.Vector3(thickness * 0.5, 0, chord),
-    new THREE.Vector3(thickness * 0.5, height, tipChord),
-    new THREE.Vector3(-thickness * 0.5, height, tipChord)
-  ];
-  const faces: Array<[number, number, number, number]> = [
-    [0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1],
-    [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]
-  ];
-  for (const [a, b, c, d] of faces) addQuad(positions, indices, corners[a], corners[b], corners[c], corners[d]);
-  return finishGeometry(positions, indices);
+  const heightSegments = 24, chordSegments = 24, columns = chordSegments + 1, rows = heightSegments + 1;
+  const positions: number[] = [], indices: number[] = [];
+  const ratio = THREE.MathUtils.clamp(thickness / Math.max(chord, tipChord) * 2.8, 0.045, 0.14);
+  for (let row = 0; row < rows; row++) {
+    const t = row / heightSegments, h = t * height, localChord = THREE.MathUtils.lerp(chord, tipChord, t);
+    for (let col = 0; col < columns; col++) {
+      const f = col / chordSegments;
+      positions.push(airfoilThickness(f, localChord, ratio), h, tipLeadingOffset * t + localChord * f);
+    }
+  }
+  const backBase = rows * columns;
+  for (let row = 0; row < rows; row++) {
+    const t = row / heightSegments, h = t * height, localChord = THREE.MathUtils.lerp(chord, tipChord, t);
+    for (let col = 0; col < columns; col++) {
+      const f = col / chordSegments;
+      positions.push(-airfoilThickness(f, localChord, ratio), h, tipLeadingOffset * t + localChord * f);
+    }
+  }
+  const front = (r: number, c: number) => r * columns + c;
+  const back = (r: number, c: number) => backBase + r * columns + c;
+  for (let row = 0; row < heightSegments; row++) {
+    for (let col = 0; col < chordSegments; col++) {
+      const a = front(row, col), b = front(row, col + 1), c = front(row + 1, col), d = front(row + 1, col + 1);
+      const ba = back(row, col), bb = back(row, col + 1), bc = back(row + 1, col), bd = back(row + 1, col + 1);
+      indices.push(a, b, c, b, d, c, ba, bc, bb, bb, bc, bd);
+    }
+  }
+  for (let row = 0; row < heightSegments; row++) {
+    for (const col of [0, chordSegments]) {
+      const a = front(row, col), b = back(row, col), c = back(row + 1, col), d = front(row + 1, col);
+      addQuad(positions, indices,
+        new THREE.Vector3(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]),
+        new THREE.Vector3(positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]),
+        new THREE.Vector3(positions[c * 3], positions[c * 3 + 1], positions[c * 3 + 2]),
+        new THREE.Vector3(positions[d * 3], positions[d * 3 + 1], positions[d * 3 + 2]));
+    }
+  }
+  for (const row of [0, heightSegments]) {
+    for (let col = 0; col < chordSegments; col++) {
+      const a = front(row, col), b = front(row, col + 1), c = back(row, col + 1), d = back(row, col);
+      addQuad(positions, indices,
+        new THREE.Vector3(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]),
+        new THREE.Vector3(positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]),
+        new THREE.Vector3(positions[c * 3], positions[c * 3 + 1], positions[c * 3 + 2]),
+        new THREE.Vector3(positions[d * 3], positions[d * 3 + 1], positions[d * 3 + 2]));
+    }
+  }
+  return finishGeometry(positions, indices, "vertical-y");
+}
+
+/** Flush rounded access panel, bevelled into a thin aircraft-skin hatch. */
+export function createRoundedAccessPanelGeometry(
+  width: number,
+  length: number,
+  thickness = 0.026,
+  cornerRadius = Math.min(width, length) * 0.16
+): THREE.BufferGeometry {
+  if (width <= 0 || length <= 0 || thickness <= 0 || cornerRadius <= 0 || cornerRadius * 2 >= Math.min(width, length)) {
+    throw new RangeError("Invalid access-panel dimensions.");
+  }
+  const halfW = width / 2, halfL = length / 2, r = cornerRadius;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfW + r, -halfL);
+  shape.lineTo(halfW - r, -halfL);
+  shape.quadraticCurveTo(halfW, -halfL, halfW, -halfL + r);
+  shape.lineTo(halfW, halfL - r);
+  shape.quadraticCurveTo(halfW, halfL, halfW - r, halfL);
+  shape.lineTo(-halfW + r, halfL);
+  shape.quadraticCurveTo(-halfW, halfL, -halfW, halfL - r);
+  shape.lineTo(-halfW, -halfL + r);
+  shape.quadraticCurveTo(-halfW, -halfL, -halfW + r, -halfL);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness, bevelEnabled: true, bevelSegments: 3,
+    bevelSize: Math.min(thickness * 0.32, r * 0.08),
+    bevelThickness: thickness * 0.32, curveSegments: 12, steps: 1
+  });
+  geometry.rotateX(Math.PI / 2);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
 }
