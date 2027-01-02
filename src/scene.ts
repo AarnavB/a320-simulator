@@ -931,7 +931,7 @@ export class A320Scene {
       // Main engine pods use their own elliptical lofts and a detailed fan face.
       const engine = new THREE.Group();
       engine.name = side < 0 ? "Left LEAP-1A engine" : "Right LEAP-1A engine";
-      engine.position.set(side * 6.55, -1.62, 1.8);
+      engine.position.set(side * 6.55, -1.10, 1.8);
       const nacelleStations = [
         { z: -2.55, radiusX: 0.88, radiusY: 0.88 },
         { z: -2.35, radiusX: 1.18, radiusY: 1.18 },
@@ -985,7 +985,7 @@ export class A320Scene {
         color: 0xffa05d, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false
       }));
       glow.rotation.x = -Math.PI / 2;
-      glow.position.set(side * 6.55, -1.62, 8.35);
+      glow.position.set(side * 6.55, -1.10, 8.35);
       this.aircraft.add(glow);
       this.engineGlow.push(glow);
     }
@@ -3176,6 +3176,12 @@ export class A320Scene {
   private animateAircraftSystems(controls: FlightControls, state: FlightState, dt: number): void {
     const step = Math.min(0.12, Math.max(0, dt));
     const blend = 1 - Math.exp(-step * 11);
+    // A flight-plan reset reinitialises the simulation with gear down. Restore
+    // the visual gear state with it rather than replaying a retract/deploy cycle
+    // while the newly spawned aircraft is already on the runway.
+    if (state.onGround && controls.gearDown && !this.gearMotion.targetDown) {
+      this.gearMotion = createLandingGearMotionState(true);
+    }
     this.gearMotion = advanceLandingGearMotion(this.gearMotion, controls.gearDown, step);
     const gearExtension = this.gearMotion.extension;
     const gearDoorsOpen = this.gearMotion.doorsOpen;
@@ -3226,7 +3232,7 @@ export class A320Scene {
 
     for (const gear of this.mainGearAssemblies) {
       // Main legs fold toward the fuselage centreline.
-      gear.group.rotation.z = -gear.side * THREE.MathUtils.degToRad(78) * (1 - gearExtension);
+      gear.group.rotation.z = -gear.side * THREE.MathUtils.degToRad(80.5) * (1 - gearExtension);
       gear.axle.position.y = oleoCompression;
     }
     for (const door of this.mainGearDoors) {
@@ -3237,7 +3243,7 @@ export class A320Scene {
     }
     if (this.noseGearAssembly) {
       // Nose leg folds forward into its fuselage bay.
-      this.noseGearAssembly.rotation.x = THREE.MathUtils.degToRad(78) * (1 - gearExtension);
+      this.noseGearAssembly.rotation.x = THREE.MathUtils.degToRad(80.5) * (1 - gearExtension);
       const steering = gearExtension > 0.98
         ? controls.yaw * THREE.MathUtils.degToRad(21) * (1 - THREE.MathUtils.smoothstep(state.speedMps, 8, 28))
         : 0;

@@ -53,7 +53,7 @@ Use the on-screen Flight Plan, Airports and Systems panels for route setup, airp
 
 ## Airframe reference and landing gear
 
-The exterior is a dimension-constrained, parametric A320neo-style model with a neutral white, unmarked finish. Its published envelope is set to 37.57 m length, 3.95 m fuselage width, 35.80 m geometric span and 11.76 m overall height. The landing gear uses six tyres: twin nose tyres and twin tyres on each of the two main legs. Gear-leg stations use Airbus's 12.64 m wheelbase and 7.59 m main-gear track; the reference planning document lists a 92.6% main-gear weight share for one A320neo weight variant.
+The exterior is a dimension-constrained, parametric A320neo-style model with a neutral white, unmarked finish. Its published envelope is set to 37.57 m length, 3.95 m fuselage width, 35.80 m geometric span and 11.76 m overall height. The landing gear uses six tyres: twin nose tyres and twin tyres on each of the two main legs. Gear-leg stations use Airbus's 12.64 m wheelbase and 7.59 m main-gear track; the reference planning document lists a 93.9% main-gear weight share for A320neo WV050 (CG 38.87%); higher-mass variants list different shares.
 
 The retractable gear is sequenced rather than snapped to endpoints: a 0.45 s hydraulic start delay, 1.15 s door opening, 3.60 s leg travel and 1.05 s door closure (about 6.25 s per full cycle). These are visual simulation timings, not measured Airbus actuator timings. The ground model distributes load across six tyre contacts, models individual wheel slip/braking and estimates landing impact through a nominal oleo stroke. Configured landing mass is capped at 68,400 kg; a modelled peak gear load above 3.0 g or touchdown sink above 4.25 m/s (about 837 ft/min) triggers a crash.
 
