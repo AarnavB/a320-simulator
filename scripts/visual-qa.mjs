@@ -61,6 +61,10 @@ try {
     await page.waitForFunction(() => !document.querySelector("#loading"), { timeout: 10000 });
   }
 
+  // Open the Systems drawer before using its engine-start control.
+  await page.locator('[data-open="systems"]').first().click();
+  await page.locator("#engine-start").waitFor({ state: "visible", timeout: 5000 });
+
   // Start the engines, set high thrust with the parking brake still applied,
   // and allow the N1 visual spool to reach a clearly inspectable speed.
   await page.locator("#engine-start").click();
