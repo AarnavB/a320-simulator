@@ -10,6 +10,9 @@ import {
   createFuselagePatchGeometry,
   createFuselagePaneGeometry,
   createLiftingSurfacePanelGeometry,
+  createAxialNacelleGeometry,
+  createTurbofanFanBladeGeometry,
+  createVerticalFinPanelGeometry,
   createLiftingSurfaceGeometry,
   createVerticalControlPanelGeometry,
   createVerticalFinGeometry,
@@ -140,6 +143,31 @@ describe("parametric A320neo airframe geometry", () => {
     expect(tail.boundingBox!.max.x).toBeCloseTo(6.25, 2);
     expect(flap.boundingBox!.max.z).toBeCloseTo(1.6, 2);
     expect(rudder.boundingBox!.max.y).toBeCloseTo(6.2, 2);
+  });
+
+  it("builds a hollow, manifold nacelle with open inlet and exhaust passages", () => {
+    const nacelle = createAxialNacelleGeometry([
+      { z: -2.55, outerRadiusX: 1.30, outerRadiusY: 1.26, innerRadiusX: 1.12, innerRadiusY: 1.08 },
+      { z: -1.20, outerRadiusX: 1.28, outerRadiusY: 1.24, innerRadiusX: 1.10, innerRadiusY: 1.06 },
+      { z: 1.20, outerRadiusX: 1.24, outerRadiusY: 1.20, innerRadiusX: 0.92, innerRadiusY: 0.90 },
+      { z: 2.55, outerRadiusX: 1.02, outerRadiusY: 0.99, innerRadiusX: 0.70, innerRadiusY: 0.68 }
+    ], 48);
+    expectFiniteGeometry(nacelle);
+    expectClosedTriangleSurface(nacelle);
+    expect(nacelle.boundingBox!.max.x).toBeCloseTo(1.30, 2);
+    expect(nacelle.boundingBox!.min.z).toBeCloseTo(-2.55, 3);
+    expect(nacelle.boundingBox!.max.z).toBeCloseTo(2.55, 3);
+  });
+
+  it("creates swept, cambered fan blades and conformal fin rudder panels", () => {
+    const blade = createTurbofanFanBladeGeometry();
+    const rudder = createVerticalFinPanelGeometry(A320_FIN_STATIONS, 2.0, 8.5, 0.72, 0.985);
+    expectFiniteGeometry(blade);
+    expectFiniteGeometry(rudder);
+    expectClosedTriangleSurface(blade);
+    expectClosedTriangleSurface(rudder);
+    expect(rudder.boundingBox!.max.y).toBeGreaterThan(3.0);
+    expect(rudder.boundingBox!.max.z).toBeGreaterThan(rudder.boundingBox!.min.z);
   });
 
   it("leaves a genuine windshield aperture in the fuselage loft", () => {
