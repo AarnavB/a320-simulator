@@ -1174,7 +1174,6 @@ export class A320Scene {
       });
       this.mainGearAssemblies.push({ group: gear, side, axle });
 
-      const baySpan = Math.min(A320_MAIN_GEAR_TRACK_M / 2 - 0.35, A320_WING_STATIONS[A320_WING_STATIONS.length - 1].span);
       const baySurface = surfacePointAtSpan(A320_WING_STATIONS, 3.65);
       const door = new THREE.Group();
       door.name = `${side < 0 ? "Left" : "Right"} flush main-gear bay panel`;
@@ -3207,26 +3206,14 @@ export class A320Scene {
       for (const wheel of this.wheelMeshes) wheel.rotation.x += wheelDelta;
     }
 
-    const throttleGlow = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
-    this.engineGlow.forEach(mesh => {
-      (mesh.material as THREE.MeshBasicMaterial).opacity = throttleGlow * 0.12;
-      mesh.scale.setScalar(0.55 + throttleGlow * 0.6);
-    });
-
-    // Exhaust particles are disabled at idle and updated at 12.5 Hz, not every render.
-    this.smoke.visible = state.engineN1 > 58;
-    if (this.smoke.visible && now - this.lastParticleUpdateMs >= 80) {
-      const positions = this.smoke.geometry.getAttribute("position") as THREE.BufferAttribute;
-      for (let i = 0; i < positions.count; i++) {
-        const offset = i * 3;
-        const drift = (i % 7) * 0.14;
-        this.smokePositions[offset] = aircraftX + Math.sin(now * 0.0007 + i) * drift;
-        this.smokePositions[offset + 1] = planeY - 1.5 + (i % 5) * 0.22;
-        this.smokePositions[offset + 2] = aircraftZ + 7 + (i / positions.count) * (1 + state.engineN1 / 20);
-      }
-      positions.needsUpdate = true;
-      this.lastParticleUpdateMs = now;
+    const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
+    const hotCorePower = THREE.MathUtils.smoothstep(n1, 0.72, 0.98);
+    for (const mesh of this.engineGlow) {
+      const material = mesh.material as THREE.ShaderMaterial;
+      material.uniforms["uPower"].value = hotCorePower;
+      mesh.visible = hotCorePower > 0.015;
     }
+    this.updateExhaustEffects(state, now);
 
     const heading = THREE.MathUtils.degToRad(state.headingDeg);
     const sinHeading = Math.sin(heading);
@@ -3284,7 +3271,129 @@ export class A320Scene {
       this.lastScreenUpdateMs = now;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && this.motionBlurPass) {
+      const blur = THREE.MathUtils.smoothstep(state.speedMps, 55, 210);
+      // Temporal smear is restrained and increases only at meaningful airspeed.
+      this.motionBlurPass.uniforms["damp"].value = blur * 0.44;
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  private buildExhaustEffects(): void {
+    const count = this.highQuality ? 220 : 132;
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uOpacity: { value: 0 } },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aAlpha;
+        varying float vAlpha;
+        void main() {
+          vAlpha = aAlpha;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          gl_PointSize = aSize * (285.0 / max(1.0, -mvPosition.z));
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform float uOpacity;
+        varying float vAlpha;
+        void main() {
+          vec2 p = gl_PointCoord * 2.0 - 1.0;
+          float radius = length(p);
+          float edge = 1.0 - smoothstep(0.18, 1.0, radius);
+          float alpha = edge * vAlpha * uOpacity;
+          if (alpha < 0.006) discard;
+          vec3 vapor = mix(vec3(0.66, 0.73, 0.78), vec3(0.92, 0.95, 0.97), edge);
+          gl_FragColor = vec4(vapor, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.NormalBlending,
+      toneMapped: false
+    });
+
+    for (const side of [-1, 1]) {
+      const positions = new Float32Array(count * 3);
+      const sizes = new Float32Array(count);
+      const alphas = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        sizes[i] = 1.5 + (i % 7) * 0.35;
+        alphas[i] = 0;
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+      geometry.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
+      const points = new THREE.Points(geometry, material.clone());
+      points.name = side < 0 ? "Left engine exhaust vapour" : "Right engine exhaust vapour";
+      points.frustumCulled = false;
+      points.visible = false;
+      this.effectLayer.add(points);
+      this.exhaustTrails.push({ points, positions, sizes, alphas, seed: side < 0 ? 17 : 43 });
+    }
+  }
+
+  private updateExhaustEffects(state: FlightState, now: number): void {
+    const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
+    const highThrust = THREE.MathUtils.smoothstep(n1, 0.70, 0.99);
+    const speedFactor = THREE.MathUtils.smoothstep(state.speedMps, 24, 125);
+    const humidity = THREE.MathUtils.clamp(0.28 + this.rainStrength * 0.38 + this.cloudCoverage * 0.26, 0.18, 0.82);
+    const opacity = highThrust * (0.28 + speedFactor * 0.72) * humidity;
+
+    for (const trail of this.exhaustTrails) {
+      trail.points.visible = opacity > 0.035;
+      const material = trail.points.material as THREE.ShaderMaterial;
+      material.uniforms["uOpacity"].value = opacity * 0.82;
+      if (!trail.points.visible) continue;
+
+      const count = trail.alphas.length;
+      const nozzle = this.aircraft.localToWorld(new THREE.Vector3(
+        trail.seed === 17 ? -6.55 : 6.55, -1.10, 4.72
+      ));
+      const aftPoint = this.aircraft.localToWorld(new THREE.Vector3(
+        trail.seed === 17 ? -6.55 : 6.55, -1.10, 5.72
+      ));
+      const aft = aftPoint.sub(nozzle).normalize();
+      const lateralPoint = this.aircraft.localToWorld(new THREE.Vector3(
+        (trail.seed === 17 ? -6.55 : 6.55) + 1, -1.10, 4.72
+      ));
+      const lateral = lateralPoint.sub(this.aircraft.localToWorld(new THREE.Vector3(
+        trail.seed === 17 ? -6.55 : 6.55, -1.10, 4.72
+      ))).normalize();
+      const upPoint = this.aircraft.localToWorld(new THREE.Vector3(
+        trail.seed === 17 ? -6.55 : 6.55, -0.10, 4.72
+      ));
+      const up = upPoint.sub(this.aircraft.localToWorld(new THREE.Vector3(
+        trail.seed === 17 ? -6.55 : 6.55, -1.10, 4.72
+      ))).normalize();
+
+      for (let i = 0; i < count; i++) {
+        const phase = (i / count + state.flightTime * (0.25 + highThrust * 0.95)) % 1;
+        const wave = state.flightTime * (1.15 + highThrust * 2.2) + i * 2.399 + trail.seed;
+        const spread = (0.10 + phase * (0.55 + speedFactor * 0.70)) * (0.55 + highThrust * 0.55);
+        const distance = 0.65 + phase * (2.8 + highThrust * 24 + speedFactor * 6);
+        const lateralDrift = Math.sin(wave) * spread;
+        const verticalDrift = Math.cos(wave * 0.73) * spread * 0.72;
+        const index = i * 3;
+        trail.positions[index] = nozzle.x + aft.x * distance + lateral.x * lateralDrift + up.x * verticalDrift;
+        trail.positions[index + 1] = nozzle.y + aft.y * distance + lateral.y * lateralDrift + up.y * verticalDrift;
+        trail.positions[index + 2] = nozzle.z + aft.z * distance + lateral.z * lateralDrift + up.z * verticalDrift;
+        trail.sizes[i] = (1.7 + phase * 3.8) * (0.7 + highThrust * 0.75);
+        trail.alphas[i] = (1 - phase) * (0.16 + 0.50 * highThrust) * (0.55 + 0.45 * speedFactor);
+      }
+      const positionAttribute = trail.points.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const sizeAttribute = trail.points.geometry.getAttribute("aSize") as THREE.BufferAttribute;
+      const alphaAttribute = trail.points.geometry.getAttribute("aAlpha") as THREE.BufferAttribute;
+      positionAttribute.needsUpdate = true;
+      sizeAttribute.needsUpdate = true;
+      alphaAttribute.needsUpdate = true;
+    }
+    if (now - this.lastParticleUpdateMs > 25) this.lastParticleUpdateMs = now;
   }
 
   private updateAdaptiveQuality(now: number): void {
@@ -3310,6 +3419,7 @@ export class A320Scene {
     if (Math.abs(nextRatio - this.currentPixelRatio) >= 0.02) {
       this.currentPixelRatio = nextRatio;
       this.renderer.setPixelRatio(nextRatio);
+      this.composer?.setPixelRatio(nextRatio);
       this.resize();
     }
   }
@@ -3386,7 +3496,7 @@ export class A320Scene {
     if (this.noseGearAxleAssembly) this.noseGearAxleAssembly.position.y = oleoCompression;
 
     const n1 = THREE.MathUtils.clamp(state.engineN1 / 100, 0, 1);
-    for (const fan of this.engineFans) fan.rotation.z += step * n1 * 185;
+    for (const fan of this.engineFans) fan.rotation.z += step * n1 * 285;
     if (this.horizontalStabilizerAssembly) {
       this.horizontalStabilizerAssembly.rotation.x = THREE.MathUtils.lerp(
         this.horizontalStabilizerAssembly.rotation.x,
@@ -3523,6 +3633,7 @@ export class A320Scene {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(width, height, false);
+    this.composer?.setSize(width, height);
     this.camera.aspect = width / Math.max(height, 1);
     this.camera.updateProjectionMatrix();
   };
@@ -3547,6 +3658,7 @@ export class A320Scene {
     this.disposeGroupContents(this.aircraft);
     this.scene.environment?.dispose();
     this.pmremGenerator.dispose();
+    this.composer?.dispose();
     disposeSharedWorldAssets();
     this.renderer.dispose();
   }
