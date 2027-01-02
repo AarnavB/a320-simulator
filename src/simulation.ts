@@ -4,6 +4,12 @@ import {
   A320_WHEELBASE_M,
   A320_WHEEL_CONTACTS
 } from "./aircraft-contacts";
+import {
+  advanceLandingGearMotion,
+  createLandingGearMotionState,
+  type LandingGearMotionState,
+  type LandingGearPhase
+} from "./landing-gear-sequence";
 
 /**
  * Deterministic local-frame rigid-body flight model.
@@ -84,6 +90,12 @@ export interface FlightState {
   gearLoadG: number;
   /** Last touchdown sink rate in feet per minute. */
   touchdownRateFpm: number;
+  /** Animated gear extension: 1 down, 0 retracted. */
+  gearExtension: number;
+  /** Landing gear bay door opening: 1 open, 0 closed. */
+  gearDoorsOpen: number;
+  /** Current actuator sequence state. */
+  gearPhase: LandingGearPhase;
 }
 
 export interface SimConfig {
@@ -311,7 +323,10 @@ export class A320Simulation {
     wheelRotationRateRadS: 0,
     gearCompressionM: 0.10,
     gearLoadG: 1,
-    touchdownRateFpm: 0
+    touchdownRateFpm: 0,
+    gearExtension: 1,
+    gearDoorsOpen: 0,
+    gearPhase: "idle"
   };
 
   readonly config: SimConfig;
@@ -319,6 +334,7 @@ export class A320Simulation {
   private readonly bodyRates: BodyRates = { p: 0, q: 0, r: 0 };
   /** Five free-rolling wheel speeds: nose plus four main-gear wheels. */
   private readonly wheelAngularSpeeds = [0, 0, 0, 0, 0, 0];
+  private gearMotion: LandingGearMotionState = createLandingGearMotionState(true);
   private accumulatorSeconds = 0;
   private groundElevationM = 0;
   private gearImpactRecoverySeconds = 0;
@@ -371,6 +387,7 @@ export class A320Simulation {
     this.bodyRates.q = 0;
     this.bodyRates.r = 0;
     this.wheelAngularSpeeds.fill(0);
+    this.gearMotion = createLandingGearMotionState(true);
     this.accumulatorSeconds = 0;
     this.gearImpactRecoverySeconds = 0;
     this.gearImpactPeakCompressionM = 0.10;
@@ -410,7 +427,10 @@ export class A320Simulation {
       wheelRotationRateRadS: 0,
       gearCompressionM: 0.10,
       gearLoadG: 1,
-      touchdownRateFpm: 0
+      touchdownRateFpm: 0,
+      gearExtension: 1,
+      gearDoorsOpen: 0,
+      gearPhase: "idle"
     });
 
     Object.assign(this.controls, {
@@ -479,6 +499,13 @@ export class A320Simulation {
     c.spoilers = clamp(Number.isFinite(c.spoilers) ? c.spoilers : 0, 0, 1);
     c.flaps = Math.round(clamp(Number.isFinite(c.flaps) ? c.flaps : 0, 0, 3));
 
+    // Gear kinematics advance on the same fixed timestep as the flight model.
+    // Drag, door and leg state therefore cannot jump ahead of the visible animation.
+    this.gearMotion = advanceLandingGearMotion(this.gearMotion, c.gearDown, dt);
+    s.gearExtension = this.gearMotion.extension;
+    s.gearDoorsOpen = this.gearMotion.doorsOpen;
+    s.gearPhase = this.gearMotion.phase;
+
     if (c.autopilot && !s.onGround) {
       const headingErrorDeg = angleError(s.targetHeadingDeg, s.headingDeg);
       c.roll = clamp(headingErrorDeg * 0.025, -0.65, 0.65);
@@ -544,7 +571,7 @@ export class A320Simulation {
     const parasiteDragCoefficient =
       0.021 +
       flapDragIncrement +
-      (c.gearDown ? 0.018 : 0) +
+      s.gearExtension * 0.018 +
       c.spoilers * 0.12;
     const dragCoefficient = parasiteDragCoefficient + inducedDragFactor * liftCoefficient * liftCoefficient;
     const dragN = qbar * this.config.wingAreaM2 * dragCoefficient;

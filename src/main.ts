@@ -454,7 +454,9 @@ function updateHud(): void {
   text("hud-n1", `${Math.round(s.engineN1)} / ${Math.round(s.engineN1)}%`);
   text("hud-fuel", `${Math.round(s.fuelKg).toLocaleString()} KG`);
   text("hud-flaps", String(sim.controls.flaps));
-  text("hud-gear", sim.controls.gearDown ? "DOWN" : "UP");
+  text("hud-gear", s.gearPhase !== "idle"
+    ? "TRANSIT"
+    : s.gearExtension > 0.99 ? "DOWN" : "UP");
   text("hud-ap", sim.controls.autopilot ? "AP1 ENGAGED" : "OFF");
   text("hud-alpha", `${s.angleOfAttackDeg.toFixed(1)}°`);
   text("hud-beta", `${s.sideslipDeg.toFixed(1)}°`);

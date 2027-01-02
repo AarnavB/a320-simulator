@@ -18,11 +18,6 @@ import {
   A320_WHEEL_CONTACTS,
   toSceneWheelContact
 } from "./aircraft-contacts";
-import {
-  advanceLandingGearMotion,
-  createLandingGearMotionState,
-  type LandingGearMotionState
-} from "./landing-gear-sequence";
 import type { FlightControls, FlightState } from "./simulation";
 import {
   A320_FIN_STATIONS,
@@ -408,7 +403,6 @@ export class A320Scene {
   }> = [];
   private readonly mainGearAssemblies: Array<{ group: THREE.Group; side: number; axle: THREE.Group }> = [];
   private noseGearAxleAssembly?: THREE.Group;
-  private gearMotion: LandingGearMotionState = createLandingGearMotionState(true);
   private horizontalStabilizerAssembly?: THREE.Group;
   private readonly mainGearDoors: Array<{ group: THREE.Group; side: number }> = [];
   private noseGearAssembly?: THREE.Group;
@@ -3176,15 +3170,8 @@ export class A320Scene {
   private animateAircraftSystems(controls: FlightControls, state: FlightState, dt: number): void {
     const step = Math.min(0.12, Math.max(0, dt));
     const blend = 1 - Math.exp(-step * 11);
-    // A flight-plan reset reinitialises the simulation with gear down. Restore
-    // the visual gear state with it rather than replaying a retract/deploy cycle
-    // while the newly spawned aircraft is already on the runway.
-    if (state.onGround && controls.gearDown && !this.gearMotion.targetDown) {
-      this.gearMotion = createLandingGearMotionState(true);
-    }
-    this.gearMotion = advanceLandingGearMotion(this.gearMotion, controls.gearDown, step);
-    const gearExtension = this.gearMotion.extension;
-    const gearDoorsOpen = this.gearMotion.doorsOpen;
+    const gearExtension = state.gearExtension;
+    const gearDoorsOpen = state.gearDoorsOpen;
     const oleoCompression = state.onGround ? state.gearCompressionM : 0;
     const flapDegrees = [0, 10, 20, 40];
     const flapExtension = [0, 0.34, 0.68, 1][controls.flaps];

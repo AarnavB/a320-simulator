@@ -73,6 +73,31 @@ describe("A320Simulation fixed-step integration", () => {
     expect(sim.state.gearLoadG).toBeCloseTo(1, 8);
   });
 
+  it("sequences the landing gear and keeps extension and doors in fixed-step state", () => {
+    const sim = new A320Simulation();
+    sim.controls.gearDown = false;
+
+    advanceAtFrameRate(sim, 0.30, 60);
+    expect(sim.state.gearPhase).toBe("hydraulic-delay");
+    expect(sim.state.gearExtension).toBe(1);
+    expect(sim.state.gearDoorsOpen).toBe(0);
+
+    advanceAtFrameRate(sim, 1.30, 60);
+    expect(sim.state.gearPhase).toBe("moving-gear");
+    expect(sim.state.gearExtension).toBe(1);
+    expect(sim.state.gearDoorsOpen).toBe(1);
+
+    advanceAtFrameRate(sim, 1.80, 60);
+    expect(sim.state.gearExtension).toBeGreaterThan(0);
+    expect(sim.state.gearExtension).toBeLessThan(1);
+    expect(sim.state.gearDoorsOpen).toBe(1);
+
+    advanceAtFrameRate(sim, 2.85, 60);
+    expect(sim.state.gearPhase).toBe("idle");
+    expect(sim.state.gearExtension).toBe(0);
+    expect(sim.state.gearDoorsOpen).toBe(0);
+  });
+
   it("rejects aircraft configurations above the supported A320neo landing-mass limit", () => {
     expect(MAX_SUPPORTED_LANDING_MASS_KG).toBe(68_400);
     expect(() => new A320Simulation({ massKg: MAX_SUPPORTED_LANDING_MASS_KG + 1 })).toThrow(RangeError);
