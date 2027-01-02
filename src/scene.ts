@@ -723,7 +723,7 @@ export class A320Scene {
     const maps = proceduralMaps();
     for (const texture of [maps.roughness, maps.normal, maps.ao]) {
       texture.wrapS = THREE.RepeatWrapping;
-      texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
       texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     }
     const skin = new THREE.MeshPhysicalMaterial({
@@ -776,9 +776,9 @@ export class A320Scene {
 
     // The nose radome joint and rear pressure-bulkhead seam are fine, shallow
     // rings placed against the loft, not disconnected floating primitives.
-    const radomeSeam = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.026, 8, 64), metal);
-    radomeSeam.scale.set(1, 1.03, 1);
-    radomeSeam.position.set(0, 0.02, -15.86);
+    const radomeSeam = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.018, 10, 80), metal);
+    radomeSeam.scale.set(1, 1.02, 1);
+    radomeSeam.position.set(0, 0.02, -16.84);
     this.aircraft.add(radomeSeam);
 
     // Main wings are closed cambered airfoil shells with sweep, taper and
@@ -1060,13 +1060,13 @@ export class A320Scene {
 
       // The pylon is a swept, tapered airfoil fairing, not a floating box.
       const pylon = new THREE.Mesh(createVerticalFinGeometry([
-        { height: 0.0, chord: 3.15, leadingZ: -1.70 },
-        { height: 0.42, chord: 2.95, leadingZ: -1.50 },
-        { height: 1.08, chord: 2.42, leadingZ: -1.03 },
-        { height: 1.62, chord: 1.72, leadingZ: -0.42 }
-      ], 0.18, 16, 28), white);
-      pylon.name = "Swept engine-to-wing pylon";
-      pylon.position.set(0, 0.72, 0.10);
+        { height: 0.0, chord: 2.95, leadingZ: -1.55 },
+        { height: 0.18, chord: 2.82, leadingZ: -1.48 },
+        { height: 0.44, chord: 2.34, leadingZ: -1.10 },
+        { height: 0.68, chord: 1.72, leadingZ: -0.55 }
+      ], 0.16, 12, 26), white);
+      pylon.name = "Swept engine-to-wing pylon fairing";
+      pylon.position.set(0, 0.80, 0.08);
       pylon.castShadow = true;
       pylon.receiveShadow = true;
       engine.add(pylon);
@@ -1179,8 +1179,8 @@ export class A320Scene {
       door.name = `${side < 0 ? "Left" : "Right"} flush main-gear bay panel`;
       door.position.set(
         side * 3.65,
-        baySurface.baseY + airfoilLowerSurfaceOffset(0.46, baySurface.chord, 0.115) - 0.018,
-        baySurface.leadingZ + 0.08
+        baySurface.baseY + airfoilLowerSurfaceOffset(0.50, baySurface.chord, 0.115) - 0.018,
+        -A320_MAIN_GEAR_STATION_M - 0.89
       );
       const panel = new THREE.Mesh(createRoundedAccessPanelGeometry(0.86, 1.78, 0.025, 0.13), white);
       panel.position.z = 0.89;
@@ -3480,7 +3480,8 @@ export class A320Scene {
       gear.axle.position.y = oleoCompression;
     }
     for (const door of this.mainGearDoors) {
-      door.group.rotation.x = door.side * THREE.MathUtils.degToRad(66) * gearDoorsOpen;
+      // Both mirrored doors hinge downward, away from the lower wing skin.
+      door.group.rotation.x = THREE.MathUtils.degToRad(66) * gearDoorsOpen;
     }
     for (const door of this.noseGearDoors) {
       door.rotation.x = THREE.MathUtils.degToRad(60) * gearDoorsOpen;

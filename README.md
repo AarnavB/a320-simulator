@@ -64,6 +64,14 @@ Reference sources:
 
 The mesh is a procedural visual reconstruction constrained by public dimensions and photographs. It is not photogrammetry, Airbus OEM CAD, certified engineering geometry or a literal 1:1 manufacturing-surface copy. Tyre/load limits, oleo response and animation timing are simplified game-simulation values, not structural or operational data.
 
+## Exterior model revision
+
+The exterior is rebuilt from smooth parametric station lofts and denser indexed airfoil shells. Wing leading/trailing edges use shape-preserving cubic station interpolation; the windshield cutout is expanded into a curved multi-pane glazed patch; fin, rudder and horizontal controls use swept airfoil-like sections; flaps, slats, ailerons and spoilers are positioned from the wing's upper-surface profile rather than buried inside the wing. Main-gear and nose-gear bay doors are bevelled access panels aligned to the lower wing/fuselage skins. Nacelles use the published LEAP-1A envelope (about 5.1 m long by 2.7 m diameter) and a 78-inch fan reference, with swept fan blades, stator detail and a shaped pylon. Structural lofts carry generated UV/UV2 channels so the normal, roughness and AO maps are actually sampled.
+
+The new exhaust effect is a pair of translucent, thrust- and airspeed-dependent vapour trails with a shader-driven hot-core glow. It deliberately does **not** render an afterburner flame: the LEAP-1A is a high-bypass turbofan without reheat. A restrained temporal afterimage is enabled on the high-quality desktop render path at speed; it is disabled on constrained devices to protect frame time.
+
+The following published values are treated as dimensional constraints; detailed local chord, sweep, section and surface profiles are reconstructed from the Airbus public planning drawings and reference photographs, not from OEM CAD: overall length 37.57 m, overall height 11.76 m, fuselage width 3.95 m, wing span 35.80 m, wheelbase 12.64 m and main-gear track 7.59 m. The model remains a simulator visual reconstruction, not a certified or manufacturing-accurate Airbus digital twin.
+
 ## Data and attribution
 
 - Airport and runway records: [OurAirports open-data downloads](https://ourairports.com/data/), released into the public domain by OurAirports. The dataset is community-maintained and is supplied without a guarantee of accuracy or fitness for use.

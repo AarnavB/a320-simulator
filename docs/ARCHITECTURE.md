@@ -76,3 +76,11 @@ Vite emits static assets to `dist/`. GitHub Actions installs pinned npm 11.19.1,
 - Move DEM pixel decoding off the main thread and add cancellation/priority scheduling for tile requests when flight speed is high.
 
 This repository is a simulator foundation, not an airline-grade or certified A320 simulator.
+
+## Exterior model and presentation
+
+The exterior airframe uses shape-preserving cubic interpolation between public-dimension station tables. Fuselage lofts are axially sampled; wing and tail lofts use denser span/chord meshes, airfoil upper/lower shells, welded vertices and generated UV/UV2 channels. The generated channels are required for the PBR roughness, normal and ambient-occlusion maps. The flight-deck glazing is a curved patch on the same fuselage surface with separate mullions/rails. The lifting-surface controls are shaped airfoil panels, with hinge offsets positioned from upper-surface profiles. Gear doors are rounded bevelled panels mounted to the local underside; they are decorative animated hatches associated with the six wheel contacts, not a collision-qualified door mechanism.
+
+The two LEAP-1A nacelles use the publicly documented approximately 5.1 m length and 2.7 m maximum diameter, a 78-inch fan-diameter reference, detailed swept fan blades and a swept pylon. The visible exhaust is represented by two world-space translucent vapour plumes and a shader-driven hot-core glow. There is no afterburner effect because a LEAP-1A is a high-bypass turbofan without reheat. A temporal afterimage pass is used only on the high-quality desktop renderer and scales with airspeed; it is not a full vector motion-blur solution.
+
+This remains a procedural visual reconstruction constrained by the A320neo's published envelope (37.57 m length, 11.76 m overall height, 3.95 m fuselage width, 35.80 m wingspan, 12.64 m wheelbase, 7.59 m main-gear track) and Airbus planning drawings. Local airfoil sections, control-surface geometry, interior details, engine internals and door mechanisms are approximations from public references, not OEM CAD or a manufacturing-accurate 1:1 digital twin. Visual review still requires browser/WebGL verification on target devices.
