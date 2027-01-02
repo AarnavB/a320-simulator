@@ -74,6 +74,13 @@ export const A320_DOOR_REFERENCE_STATIONS = {
   aftPassenger: A320_FUSELAGE_STATIONS[0].z + 29.53
 } as const;
 
+/** Airbus planning/clear-opening dimensions in metres (width × height). */
+export const A320_CARGO_DOOR_DIMENSIONS = {
+  forward: { width: 1.82, height: 1.24 },
+  aft: { width: 1.82, height: 1.23 },
+  bulk: { width: 0.95, height: 0.77 }
+} as const;
+
 export const A320_WING_STATIONS: LiftingSurfaceStation[] = [
   { span: 1.85, chord: 6.15, leadingZ: -5.35, baseY: -0.28 },
   { span: 3.2, chord: 5.82, leadingZ: -4.66, baseY: -0.18 },

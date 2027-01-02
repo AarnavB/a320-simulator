@@ -4,6 +4,7 @@ import {
   A320_FIN_STATIONS,
   A320_FUSELAGE_STATIONS,
   A320_DOOR_REFERENCE_STATIONS,
+  A320_CARGO_DOOR_DIMENSIONS,
   A320_TAILPLANE_STATIONS,
   A320_WING_STATIONS,
   createControlPanelGeometry,
@@ -63,6 +64,15 @@ function expectClosedTriangleSurface(geometry: THREE.BufferGeometry): void {
 }
 
 describe("parametric A320neo airframe geometry", () => {
+  it("uses the published cargo-door clear opening dimensions", () => {
+    expect(A320_CARGO_DOOR_DIMENSIONS.forward.width).toBeCloseTo(1.82, 2);
+    expect(A320_CARGO_DOOR_DIMENSIONS.forward.height).toBeCloseTo(1.24, 2);
+    expect(A320_CARGO_DOOR_DIMENSIONS.aft.width).toBeCloseTo(1.82, 2);
+    expect(A320_CARGO_DOOR_DIMENSIONS.aft.height).toBeCloseTo(1.23, 2);
+    expect(A320_CARGO_DOOR_DIMENSIONS.bulk.width).toBeCloseTo(0.95, 2);
+    expect(A320_CARGO_DOOR_DIMENSIONS.bulk.height).toBeCloseTo(0.77, 2);
+  });
+
   it("places the A320neo passenger, exit and cargo doors at Airbus reference stations", () => {
     expect(A320_DOOR_REFERENCE_STATIONS.forwardPassenger).toBeCloseTo(-13.745, 3);
     expect(A320_DOOR_REFERENCE_STATIONS.forwardCargo).toBeCloseTo(-10.625, 3);

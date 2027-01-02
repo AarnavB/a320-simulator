@@ -31,6 +31,7 @@ import {
   A320_FIN_STATIONS,
   A320_FUSELAGE_STATIONS,
   A320_DOOR_REFERENCE_STATIONS,
+  A320_CARGO_DOOR_DIMENSIONS,
   A320_TAILPLANE_STATIONS,
   A320_WING_STATIONS,
   createControlPanelGeometry,
@@ -1701,7 +1702,7 @@ export class A320Scene {
           const handleAngle = centreAngle + (side > 0 ? -0.27 : 0.27);
           const handleFrame = surfaceFrameAt(zCentre + 0.23, handleAngle);
           const handle = new THREE.Mesh(
-            new THREE.BoxGeometry(0.055, 0.16, 0.022),
+            new THREE.BoxGeometry(0.16, 0.055, 0.022),
             doorHandleMaterial
           );
           handle.name = `${label} recessed handle`;
@@ -1741,25 +1742,30 @@ export class A320Scene {
       );
 
       // Cargo compartment doors appear on the starboard/right fuselage side only.
+      // Convert their published vertical clear height into a half-angle around
+      // the fuselage section, compensating for the lower-side (-0.36 rad) offset.
       if (side > 0) {
+        const cargoVerticalOffset = -0.36;
+        const cargoAngleForHeight = (height: number): number =>
+          Math.asin(height / (2 * 1.975 * Math.cos(cargoVerticalOffset)));
         addFuselageDoorOutline(
           A320_DOOR_REFERENCE_STATIONS.forwardCargo,
-          1.34,
-          0.44,
+          A320_CARGO_DOOR_DIMENSIONS.forward.width / 2,
+          cargoAngleForHeight(A320_CARGO_DOOR_DIMENSIONS.forward.height),
           "forward cargo",
-          -0.36
+          cargoVerticalOffset
         );
         addFuselageDoorOutline(
           A320_DOOR_REFERENCE_STATIONS.aftCargo,
-          1.34,
-          0.44,
+          A320_CARGO_DOOR_DIMENSIONS.aft.width / 2,
+          cargoAngleForHeight(A320_CARGO_DOOR_DIMENSIONS.aft.height),
           "aft cargo",
-          -0.36
+          cargoVerticalOffset
         );
         addFuselageDoorOutline(
           A320_DOOR_REFERENCE_STATIONS.bulkCargo,
-          0.56,
-          0.31,
+          A320_CARGO_DOOR_DIMENSIONS.bulk.width / 2,
+          Math.asin(A320_CARGO_DOOR_DIMENSIONS.bulk.height / (2 * 1.975 * Math.cos(-0.33))),
           "bulk cargo",
           -0.33
         );
