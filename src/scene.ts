@@ -22,7 +22,11 @@ import {
   toSceneWheelContact
 } from "./aircraft-contacts";
 import type { FlightControls, FlightState } from "./simulation";
-import { advanceFanSpoolRpm, advanceHighPressureSpoolRpm } from "./engine-animation";
+import {
+  advanceFanSpoolRpm,
+  advanceHighPressureSpoolRpm,
+  LEAP1A_FAN_TIP_RADIUS_M
+} from "./engine-animation";
 import {
   A320_FIN_STATIONS,
   A320_FUSELAGE_STATIONS,
@@ -1127,7 +1131,15 @@ export class A320Scene {
       spinner.position.z = -0.075;
       spinner.castShadow = true;
       fanRotor.add(spinner);
-      const fanBladeGeometry = createTurbofanFanBladeGeometry(0.22, 1.075, 0.35, 0.18, 0.16, 28, 16);
+      const fanBladeGeometry = createTurbofanFanBladeGeometry(
+        0.20,
+        LEAP1A_FAN_TIP_RADIUS_M,
+        0.35,
+        0.18,
+        0.16,
+        28,
+        16
+      );
       addRotorBladeRow(fanRotor, fanBladeGeometry, fanTitanium, 18, 0.085);
       const fanBlur = new THREE.Mesh(
         new THREE.CircleGeometry(1.045, 96),

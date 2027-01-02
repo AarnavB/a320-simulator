@@ -1,3 +1,6 @@
+export const LEAP1A_FAN_DIAMETER_M = 78 * 0.0254;
+export const LEAP1A_FAN_TIP_RADIUS_M = LEAP1A_FAN_DIAMETER_M / 2;
+
 export const LEAP1A_N1_RPM_AT_100_PERCENT = 3856;
 export const LEAP1A_N1_MAX_LIMIT_RPM = 3894;
 

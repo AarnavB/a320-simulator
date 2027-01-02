@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   advanceFanSpoolRpm,
   advanceHighPressureSpoolRpm,
+  LEAP1A_FAN_DIAMETER_M,
+  LEAP1A_FAN_TIP_RADIUS_M,
   LEAP1A_N1_MAX_LIMIT_RPM,
   LEAP1A_N1_RPM_AT_100_PERCENT,
   LEAP1A_N2_MAX_LIMIT_RPM,
@@ -11,6 +13,11 @@ import {
 } from "./engine-animation";
 
 describe("LEAP-1A visible low-pressure spool", () => {
+  it("uses the published 78-inch fan envelope", () => {
+    expect(LEAP1A_FAN_DIAMETER_M).toBeCloseTo(1.9812, 4);
+    expect(LEAP1A_FAN_TIP_RADIUS_M).toBeCloseTo(0.9906, 4);
+  });
+
   it("uses the certified 100% N1 reference speed", () => {
     expect(LEAP1A_N1_RPM_AT_100_PERCENT).toBe(3856);
     expect(LEAP1A_N1_MAX_LIMIT_RPM).toBe(3894);
