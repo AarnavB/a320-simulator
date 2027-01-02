@@ -8,6 +8,8 @@ import {
   createControlPanelGeometry,
   createFuselageGeometry,
   createFuselagePatchGeometry,
+  createFuselagePaneGeometry,
+  createLiftingSurfacePanelGeometry,
   createLiftingSurfaceGeometry,
   createVerticalControlPanelGeometry,
   createVerticalFinGeometry,
@@ -102,6 +104,30 @@ describe("parametric A320neo airframe geometry", () => {
     expect(wing.getAttribute("uv")).not.toBeNull();
     expect(wing.getAttribute("uv2")).not.toBeNull();
     expect(fuselage.getAttribute("uv")).not.toBeNull();
+  });
+
+  it("generates separate curved windshield panes instead of one continuous band", () => {
+    const pane = createFuselagePaneGeometry(A320_FUSELAGE_STATIONS, {
+      zFront: -17.4,
+      zRear: -16.7,
+      frontAngleMin: 0.65,
+      frontAngleMax: 1.05,
+      rearAngleMin: 0.78,
+      rearAngleMax: 1.22
+    }, 20, 12, 1.01);
+    expectFiniteGeometry(pane);
+    expect(pane.boundingBox!.max.x).toBeGreaterThan(0);
+    expect(pane.getAttribute("uv")).not.toBeNull();
+  });
+
+  it("makes control panels conform exactly to the parent airfoil upper surface", () => {
+    const panel = createLiftingSurfacePanelGeometry(A320_WING_STATIONS, 3.2, 8.5, 0.38, 0.58);
+    expectFiniteGeometry(panel);
+    const position = panel.getAttribute("position");
+    const topVertex = position.getY(18 * 29 + 14);
+    expect(Math.abs(topVertex)).toBeLessThan(0.15);
+    expect(panel.boundingBox!.max.z).toBeGreaterThan(panel.boundingBox!.min.z);
+    expectClosedTriangleSurface(panel);
   });
 
   it("creates fully indexed horizontal-tail and articulated control-panel meshes", () => {

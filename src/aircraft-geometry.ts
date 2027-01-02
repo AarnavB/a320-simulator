@@ -350,6 +350,60 @@ export function createFuselagePatchGeometry(
   return finishGeometry(positions, indices, "cylindrical-z");
 }
 
+
+export interface FuselagePaneProfile {
+  zFront: number;
+  zRear: number;
+  frontAngleMin: number;
+  frontAngleMax: number;
+  rearAngleMin: number;
+  rearAngleMax: number;
+}
+
+/** Curved, trapezoidal glazing pane sampled directly from the fuselage skin. */
+export function createFuselagePaneGeometry(
+  stations: readonly FuselageStation[],
+  pane: FuselagePaneProfile,
+  longitudinalSegments = 20,
+  angularSegments = 12,
+  surfaceScale = 1.006
+): THREE.BufferGeometry {
+  if (stations.length < 2 || pane.zFront >= pane.zRear ||
+      pane.frontAngleMin >= pane.frontAngleMax ||
+      pane.rearAngleMin >= pane.rearAngleMax ||
+      longitudinalSegments < 2 || angularSegments < 2 || surfaceScale <= 1) {
+    throw new RangeError("Invalid curved fuselage pane profile.");
+  }
+  if (pane.zFront < stations[0].z || pane.zRear > stations[stations.length - 1].z) {
+    throw new RangeError("Fuselage pane lies outside the body loft.");
+  }
+  const columns = angularSegments + 1;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let row = 0; row <= longitudinalSegments; row++) {
+    const u = row / longitudinalSegments;
+    const z = THREE.MathUtils.lerp(pane.zFront, pane.zRear, u);
+    const low = THREE.MathUtils.lerp(pane.frontAngleMin, pane.rearAngleMin, u);
+    const high = THREE.MathUtils.lerp(pane.frontAngleMax, pane.rearAngleMax, u);
+    for (let column = 0; column <= angularSegments; column++) {
+      const v = column / angularSegments;
+      const angle = THREE.MathUtils.lerp(low, high, v);
+      const point = fuselageSurfacePointAt(stations, z, angle, surfaceScale);
+      positions.push(point.x, point.y, point.z);
+    }
+  }
+  for (let row = 0; row < longitudinalSegments; row++) {
+    for (let column = 0; column < angularSegments; column++) {
+      const a = row * columns + column;
+      const b = a + 1;
+      const c = a + columns;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  return finishGeometry(positions, indices, "cylindrical-z");
+}
+
 function airfoilThickness(x: number, chord: number, thicknessRatio: number): number {
   const u = THREE.MathUtils.clamp(x, 0, 1);
   const profile = 5 * thicknessRatio * (
@@ -480,6 +534,101 @@ export function createLiftingSurfaceGeometry(
         new THREE.Vector3(positions[c * 3], positions[c * 3 + 1], positions[c * 3 + 2]),
         new THREE.Vector3(positions[d * 3], positions[d * 3 + 1], positions[d * 3 + 2])
       );
+    }
+  }
+  return finishGeometry(positions, indices, "span-x");
+}
+
+
+/**
+ * Airfoil panel sampled from the actual wing/tail upper skin. Local origin is
+ * the centre-span hinge point; its upper vertices coincide with the parent
+ * lifting surface and the lower skin is buried by a small overlap.
+ */
+export function createLiftingSurfacePanelGeometry(
+  stations: readonly LiftingSurfaceStation[],
+  spanStart: number,
+  spanEnd: number,
+  chordStartFraction: number,
+  chordEndFraction: number,
+  wingThicknessRatio = 0.115,
+  panelThickness = 0.032,
+  spanSegments = 18,
+  chordSegments = 28
+): THREE.BufferGeometry {
+  if (stations.length < 2 || spanStart >= spanEnd ||
+      spanStart < stations[0].span || spanEnd > stations[stations.length - 1].span ||
+      chordStartFraction < 0 || chordEndFraction > 1 ||
+      chordStartFraction >= chordEndFraction ||
+      wingThicknessRatio <= 0 || panelThickness <= 0 ||
+      spanSegments < 2 || chordSegments < 4) {
+    throw new RangeError("Invalid conformal lifting-surface panel.");
+  }
+  const centreSpan = (spanStart + spanEnd) * 0.5;
+  const anchor = surfacePointAtSpan(stations, centreSpan);
+  const anchorZ = anchor.leadingZ + anchor.chord * chordStartFraction;
+  const anchorY = anchor.baseY + airfoilUpperSurfaceOffset(chordStartFraction, anchor.chord, wingThicknessRatio);
+  const columns = chordSegments + 1;
+  const rows = spanSegments + 1;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let row = 0; row < rows; row++) {
+    const span = THREE.MathUtils.lerp(spanStart, spanEnd, row / spanSegments);
+    const section = surfacePointAtSpan(stations, span);
+    for (let column = 0; column < columns; column++) {
+      const fraction = THREE.MathUtils.lerp(chordStartFraction, chordEndFraction, column / chordSegments);
+      const x = span - centreSpan;
+      const y = section.baseY + airfoilUpperSurfaceOffset(fraction, section.chord, wingThicknessRatio) - anchorY;
+      const z = section.leadingZ + section.chord * fraction - anchorZ;
+      positions.push(x, y, z);
+    }
+  }
+
+  const bottomBase = positions.length / 3;
+  for (let row = 0; row < rows; row++) {
+    const span = THREE.MathUtils.lerp(spanStart, spanEnd, row / spanSegments);
+    const section = surfacePointAtSpan(stations, span);
+    for (let column = 0; column < columns; column++) {
+      const fraction = THREE.MathUtils.lerp(chordStartFraction, chordEndFraction, column / chordSegments);
+      const x = span - centreSpan;
+      const y = section.baseY + airfoilUpperSurfaceOffset(fraction, section.chord, wingThicknessRatio) - anchorY - panelThickness;
+      const z = section.leadingZ + section.chord * fraction - anchorZ;
+      positions.push(x, y, z);
+    }
+  }
+
+  const top = (row: number, column: number) => row * columns + column;
+  const bottom = (row: number, column: number) => bottomBase + row * columns + column;
+  for (let row = 0; row < spanSegments; row++) {
+    for (let column = 0; column < chordSegments; column++) {
+      const a = top(row, column), b = top(row, column + 1);
+      const c = top(row + 1, column), d = top(row + 1, column + 1);
+      const ba = bottom(row, column), bb = bottom(row, column + 1);
+      const bc = bottom(row + 1, column), bd = bottom(row + 1, column + 1);
+      indices.push(a, b, c, b, d, c, ba, bc, bb, bb, bc, bd);
+    }
+  }
+  for (let row = 0; row < spanSegments; row++) {
+    for (const column of [0, chordSegments]) {
+      const a = top(row, column), b = bottom(row, column);
+      const c = bottom(row + 1, column), d = top(row + 1, column);
+      addQuad(positions, indices,
+        new THREE.Vector3(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]),
+        new THREE.Vector3(positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]),
+        new THREE.Vector3(positions[c * 3], positions[c * 3 + 1], positions[c * 3 + 2]),
+        new THREE.Vector3(positions[d * 3], positions[d * 3 + 1], positions[d * 3 + 2]));
+    }
+  }
+  for (const row of [0, spanSegments]) {
+    for (let column = 0; column < chordSegments; column++) {
+      const a = top(row, column), b = top(row, column + 1);
+      const c = bottom(row, column + 1), d = bottom(row, column);
+      addQuad(positions, indices,
+        new THREE.Vector3(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2]),
+        new THREE.Vector3(positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]),
+        new THREE.Vector3(positions[c * 3], positions[c * 3 + 1], positions[c * 3 + 2]),
+        new THREE.Vector3(positions[d * 3], positions[d * 3 + 1], positions[d * 3 + 2]));
     }
   }
   return finishGeometry(positions, indices, "span-x");
