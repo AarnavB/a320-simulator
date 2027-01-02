@@ -23,3 +23,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:run
       - run: npm run build
+      - run: npm install --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/visual-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a320neo-visual-qa
+          path: artifacts/visual-qa/
+          if-no-files-found: warn
+          retention-days: 7
