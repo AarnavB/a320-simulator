@@ -429,7 +429,7 @@ export class A320Scene {
   private readonly skyMaterial: THREE.ShaderMaterial;
   private readonly environmentSky: Sky;
   private readonly environmentScene = new THREE.Scene();
-  private readonly pmremGenerator: THREE.PMREMGenerator;
+  private readonly pmremGenerator?: THREE.PMREMGenerator;
   private lastEnvironmentBakeSeconds = 0;
   private readonly cloudLayer: THREE.Mesh;
   private readonly cloudUniforms: {
@@ -736,8 +736,13 @@ export class A320Scene {
 
     this.environmentSky = sky.clone();
     this.environmentScene.add(this.environmentSky);
-    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = this.pmremGenerator.fromScene(this.environmentScene, 0.04).texture;
+    if (!this.visualQaMode) {
+      this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = this.pmremGenerator.fromScene(this.environmentScene, 0.04).texture;
+    } else {
+      // Geometry QA uses direct/hemisphere lighting; avoid the expensive sky PMREM bake.
+      this.scene.environment = null;
+    }
     this.renderer.shadowMap.needsUpdate = true;
 
     this.scene.add(this.terrainLayer, this.airportLayer, this.effectLayer);
@@ -3596,7 +3601,7 @@ export class A320Scene {
     environmentUniforms["turbidity"].value = this.skyMaterial.uniforms["turbidity"].value;
     environmentUniforms["rayleigh"].value = this.skyMaterial.uniforms["rayleigh"].value;
     environmentUniforms["mieCoefficient"].value = this.skyMaterial.uniforms["mieCoefficient"].value;
-    if (this.elapsedSeconds - this.lastEnvironmentBakeSeconds >= 180) {
+    if (this.pmremGenerator && this.elapsedSeconds - this.lastEnvironmentBakeSeconds >= 180) {
       const previousEnvironment = this.scene.environment;
       this.scene.environment = this.pmremGenerator.fromScene(this.environmentScene, 0.04).texture;
       previousEnvironment?.dispose();
@@ -4211,7 +4216,7 @@ export class A320Scene {
     this.disposeGroupContents(this.effectLayer);
     this.disposeGroupContents(this.aircraft);
     this.scene.environment?.dispose();
-    this.pmremGenerator.dispose();
+    this.pmremGenerator?.dispose();
     this.composer?.dispose();
     disposeSharedWorldAssets();
     this.renderer.dispose();
